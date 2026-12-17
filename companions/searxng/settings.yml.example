@@ -39,9 +39,9 @@
 # CAPTCHA and a Brave "too many requests" on the first query, while the
 # curl_cffi image (2026.9.30) returned results from both - same IP, same query.
 # Some blocks that look like IP reputation are TLS fingerprinting.
-# 2026.12.x adds DuckDuckGo Firefox impersonation with a cached vqd token
-# (searxng #6946, #6979), Wikimedia-compliant User-Agents (#6870) and an
-# Accept-Language fix (#7027). Pin a dated tag rather than `latest`, so an
+# 2026.12.16 includes DuckDuckGo Firefox impersonation with a cached vqd token
+# (searxng #6946, #6979) and Wikimedia-compliant User-Agents (#6870), merged in
+# November, plus an Accept-Language fix (#7027) from December. Pin a dated tag rather than `latest`, so an
 # update is a deliberate step that re-validates `keep_only`.
 #
 # Adjust per your jurisdiction — engines blocked from one network often work
@@ -161,9 +161,9 @@ engines:
     timeout: 4.0
 
   - name: ayo
-    # search.ayo.de, added upstream in 2026.11. It ships `inactive: true`
-    # because it sits behind an Anubis proof-of-work; the image's own Anubis
-    # solver passes it. Returned results on every test query from a residential
+    # search.ayo.de. Upstream added it in June 2026 and in November rewrote it
+    # with a dedicated Anubis solver; it still ships `inactive: true` because
+    # the site sits behind that proof-of-work. The image's solver passes it. Returned results on every test query from a residential
     # connection on 2026-12-17. Remove it if `unresponsive_engines` lists it.
     disabled: false
     inactive: false
