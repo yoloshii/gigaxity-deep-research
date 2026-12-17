@@ -94,7 +94,7 @@ One SearXNG category on its own. **No LLM call and no search-API quota** — it 
 | `top_k` | int | `10` | Maximum results (1–50) |
 | `api_key` | str \| null | null | Accepted for consistency; ignored (no LLM call) |
 
-With the bundled [SearXNG companion](../../companions/searxng/README.md) the categories hold: `videos` — YouTube; `science` — arXiv, Google Scholar, Semantic Scholar, OpenAlex, PubMed, Crossref; `it` — Stack Overflow, Ask Ubuntu, Super User, GitHub, Hacker News; `docs` — MDN, Microsoft Learn, Arch Linux wiki; `packages` — PyPI, npm, crates.io, pkg.go.dev, Docker Hub, Hugging Face; `general` — DuckDuckGo, Brave, Wikipedia, Wikidata.
+With the bundled [SearXNG companion](../../companions/searxng/README.md) the categories hold: `videos` — YouTube; `science` — arXiv, Google Scholar, Semantic Scholar, OpenAlex, PubMed, Crossref; `it` — Stack Overflow, Ask Ubuntu, Super User, GitHub, Hacker News; `docs` — MDN, Microsoft Learn, Arch Linux wiki; `packages` — PyPI, npm, crates.io, pkg.go.dev, Docker Hub, Hugging Face; `general` — DuckDuckGo, Ayo, Wikipedia, Wikidata (Wikipedia and Wikidata load only when the instance sets `general.contact_url`). Brave results come from the separate Brave API connector, which `vertical_search` does not query.
 
 **Output (markdown):**
 
