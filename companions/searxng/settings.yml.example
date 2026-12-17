@@ -95,9 +95,10 @@ general:
   donation_url: false
   # REQUIRED for the wikipedia and wikidata engines since 2026.11: without it
   # they refuse to load ("engine requires general.contact_url", searxng #6870).
-  # The value goes into the User-Agent of every Wikimedia request. Use an https
-  # URL you control: in testing, Wikidata's query service answered 403 to a
-  # postal address and to a mailto: at example.org, and 200 to an https URL.
+  # The value goes into the User-Agent of every Wikimedia request. Use a mailto:
+  # address you read or an https URL you control: in testing, Wikidata's query
+  # service answered 200 to both, and 403 to a postal address and to a mailto:
+  # at the reserved example.org domain.
   # It identifies whoever runs the instance.
   contact_url: false
   enable_metrics: true
