@@ -2,7 +2,7 @@
 #
 # Tuned for use as a JSON API backend feeding the parent project's research
 # connector. Engine selection, categories, weights and timeouts were
-# re-validated against upstream SearXNG on 2026-09-30 (release 2026.9.30).
+# re-validated against upstream SearXNG on 2026-12-17 (release 2026.12.16).
 #
 # Setup:
 #   1. Copy this file to settings.yml
@@ -39,6 +39,10 @@
 # CAPTCHA and a Brave "too many requests" on the first query, while the
 # curl_cffi image (2026.9.30) returned results from both - same IP, same query.
 # Some blocks that look like IP reputation are TLS fingerprinting.
+# 2026.12.x adds DuckDuckGo Firefox impersonation with a cached vqd token
+# (searxng #6946, #6979), Wikimedia-compliant User-Agents (#6870) and an
+# Accept-Language fix (#7027). Pin a dated tag rather than `latest`, so an
+# update is a deliberate step that re-validates `keep_only`.
 #
 # Adjust per your jurisdiction — engines blocked from one network often work
 # fine from another. Verify yours rather than trusting this file; see
@@ -54,7 +58,7 @@ use_default_settings:
     keep_only:
       # general web
       - duckduckgo
-      - brave
+      - ayo
       - wikipedia
       - wikidata
       # science / academic
@@ -89,6 +93,12 @@ general:
   instance_name: "gigaxity-deep-research-searxng"
   privacypolicy_url: false
   donation_url: false
+  # REQUIRED for the wikipedia and wikidata engines since 2026.11: without it
+  # they refuse to load ("engine requires general.contact_url", searxng #6870).
+  # The value goes into the User-Agent of every Wikimedia request. Use an https
+  # URL you control: in testing, Wikidata's query service answered 403 to a
+  # postal address and to a mailto: at example.org, and 200 to an https URL.
+  # It identifies whoever runs the instance.
   contact_url: false
   enable_metrics: true
 
@@ -129,7 +139,7 @@ search:
   favicon_resolver: ""
   default_lang: "auto"
   # `ban_time_on_fail`, `max_ban_time_on_fail` and `suspended_times` are
-  # deliberately NOT set, so upstream's defaults apply (2026.9.30: CAPTCHA
+  # deliberately NOT set, so upstream's defaults apply (2026.12.16: CAPTCHA
   # 3600 s, too-many-requests 180 s, access-denied 180 s, Cloudflare CAPTCHA
   # 15 days, reCAPTCHA 7 days). Shorter suspensions re-probe a blocked engine
   # every few minutes, which keeps the instance's IP flagged.
@@ -142,15 +152,6 @@ engines:
   # GENERAL WEB — categories=general
   # ============================================
 
-  - name: brave
-    # Independent index, and the strongest general engine when reachable.
-    # Scraped, so it rate-limits under sustained automated load. If you drive
-    # this backend hard, also configure Brave's official API in the parent
-    # project (RESEARCH_BRAVE_API_KEY) rather than raising the weight.
-    disabled: false
-    weight: 5
-    timeout: 4.0
-
   - name: duckduckgo
     # Best-measured general engine for research-shaped queries. Also CAPTCHAs
     # fastest under bursts. Pace the caller; do not compensate by re-enabling
@@ -158,6 +159,16 @@ engines:
     disabled: false
     weight: 4
     timeout: 4.0
+
+  - name: ayo
+    # search.ayo.de, added upstream in 2026.11. It ships `inactive: true`
+    # because it sits behind an Anubis proof-of-work; the image's own Anubis
+    # solver passes it. Returned results on every test query from a residential
+    # connection on 2026-12-17. Remove it if `unresponsive_engines` lists it.
+    disabled: false
+    inactive: false
+    weight: 3
+    timeout: 5.0
 
   - name: wikipedia
     disabled: false
@@ -322,6 +333,10 @@ engines:
 # the health check below. Startpage and mojeek also need `inactive: false`:
 # upstream ships them inactive, and an inactive engine is not loaded at all.
 #
+#   brave        — the scraped Brave-web engine ships `disabled: true` from
+#                  2026.11: its result links now use a URL-cloaking scheme
+#                  (searxng #6971, #6967). For Brave results, configure Brave's
+#                  official API in the parent project (RESEARCH_BRAVE_API_KEY).
 #   startpage    — ships `inactive: true` upstream: it now answers only after
 #                  a proof-of-work challenge (searxng PR #6669), which refused
 #                  with "difficulty too high" on the test network.
@@ -338,9 +353,11 @@ engines:
 #                  depends on server-IP reputation; confirm non-zero results.
 #
 # Removed upstream (naming them does nothing — keep_only drops unknown names):
-# karmasearch (PR #6213), reddit and aol are absent from the 2026.9.30 engine
+# karmasearch (PR #6213), reddit and aol are absent from the 2026.12.16 engine
 # registry. `google` (web) is still registered but ships `disabled: true`, and
-# answers only through a signed-in browser session (discussion #5651).
+# answers only through a signed-in browser session (discussion #5651). Since
+# 2026-12-16 Google also shows signed-out visitors a "Sign in to continue" page
+# past result 30, so even a working google engine is capped at three pages.
 
 doi_resolvers:
   oadoi.org: "https://oadoi.org/"
@@ -359,7 +376,7 @@ default_doi_resolver: "oadoi.org"
 #   curl -s 'http://localhost:8888/search?q=test&format=json' \
 #     | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["unresponsive_engines"]);print(d["number_of_results"])'
 #
-# Typical entries: ["brave","Suspended: too many requests"],
+# Typical entries: ["wikidata","access denied"],
 # ["duckduckgo","CAPTCHA"]. The parent project's `vertical_search` tool prints
 # them in its footer, and its REST endpoint returns them as
 # `unresponsive_engines`.

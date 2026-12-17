@@ -3,7 +3,8 @@
 SearXNG groups engines into categories. The bundled companion configuration
 (`companions/searxng/settings.yml.example`) uses:
 
-- general: DuckDuckGo, Brave, Wikipedia, Wikidata
+- general: DuckDuckGo, Ayo, Wikipedia, Wikidata (Wikimedia engines need
+  `general.contact_url` set on the instance)
 - science: arXiv, Google Scholar, Semantic Scholar, OpenAlex, PubMed, Crossref
 - it: Stack Overflow, Ask Ubuntu, Super User, GitHub, Hacker News
 - videos: YouTube

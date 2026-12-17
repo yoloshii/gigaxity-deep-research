@@ -206,7 +206,8 @@ async def vertical_search(
     - docs: MDN, Microsoft Learn, Arch Linux wiki (keyword matches across
       languages — check each hit is for the right stack).
     - packages: PyPI, npm, crates.io, pkg.go.dev, Docker Hub, Hugging Face.
-    - general: DuckDuckGo, Brave, Wikipedia, Wikidata.
+    - general: DuckDuckGo, Ayo, Wikipedia, Wikidata (the Wikimedia engines
+      load only when the instance sets `general.contact_url`).
 
     `docs` and `packages` exist only on instances that define them (the
     companion does). The tool checks the instance's `/config` first and says
