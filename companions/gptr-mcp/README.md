@@ -97,7 +97,7 @@ Once enabled, switch the `gptr-mcp` `env` block to the social-first config:
   "env": {
     "OPENAI_API_KEY": "your-openai-api-key-placeholder",
     "TAVILY_API_KEY": "your-tavily-api-key-placeholder",
-    "TWITTERAPI_IO_KEY": "your-twitterapi-io-key-placeholder",
+    "BLIPBIRD_API_KEY": "your-blipbird-key",
     "RETRIEVER": "social_openai,twitterapi,tavily",
     "SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
     "SOCIAL_OPENAI_MODEL": "gpt-4o",

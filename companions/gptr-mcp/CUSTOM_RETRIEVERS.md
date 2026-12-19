@@ -73,10 +73,8 @@ this project**. A few things to know:
    This guide pins the library clone to `v3.5.0`.
 3. **API keys** for whatever you turn on:
    - `OPENAI_API_KEY` — required by `social_openai` (and by GPT Researcher's LLM).
-   - `TWITTERAPI_IO_KEY` — required by `twitterapi`. Paid; get one at
-     <https://twitterapi.io> (roughly $0.10–0.15 per 1,000 tweets at time of
-     writing — check current pricing). Leave it unset and `twitterapi` is a
-     silent no-op (safe).
+   - `BLIPBIRD_API_KEY` enables paid X reads in the `twitterapi` retriever.
+     Leave both this and the legacy key unset to disable X reads.
 
 ---
 
@@ -198,7 +196,7 @@ full social-first config (Reddit + YouTube via `social_openai`, X via native
   "env": {
     "OPENAI_API_KEY": "your-openai-api-key-placeholder",
     "TAVILY_API_KEY": "your-tavily-api-key-placeholder",
-    "TWITTERAPI_IO_KEY": "your-twitterapi-io-key-placeholder",
+    "BLIPBIRD_API_KEY": "your-blipbird-key",
     "RETRIEVER": "social_openai,twitterapi,tavily",
     "SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
     "SOCIAL_OPENAI_MODEL": "gpt-4o",
@@ -219,7 +217,7 @@ web-search (lower fidelity, no engagement metrics):
 ```jsonc
 "RETRIEVER": "social_openai,tavily",
 "SOCIAL_OPENAI_DOMAINS": "reddit.com,x.com,youtube.com",
-// omit TWITTERAPI_IO_KEY
+// omit BLIPBIRD_API_KEY and TWITTERAPI_IO_KEY
 ```
 
 ### Environment variables
@@ -248,7 +246,8 @@ web-search (lower fidelity, no engagement metrics):
 
 | Var | Default | Purpose |
 |---|---|---|
-| `TWITTERAPI_IO_KEY` | *(required; else no-op)* | TwitterAPI.io key. |
+| `BLIPBIRD_API_KEY` | *(optional)* | Paid X search and replies after TwitterAPI.io shutdown (HTTP 410). Uses only api.blipbird.com and takes precedence over the legacy pair. |
+| `TWITTERAPI_IO_KEY` | *(optional)* | Legacy key for TWITTERAPI_BASE_URL. With neither key the retriever returns no results. |
 | `TWITTERAPI_QUERY_TYPE` | `Top` | `Top` (engagement-ranked) or `Latest`. |
 | `TWITTERAPI_MAX_PAGES_PER_QUERY` | `1` | Search pages per sub-query (each page is a paid call). |
 | `TWITTERAPI_MAX_SEARCH_CALLS_PER_QUERY` | `1` | Hard cap on search calls per sub-query. |

@@ -429,7 +429,7 @@ class TwitterAPISearch:
 
     Returns GPT-Researcher results [{title, href, body, raw_content}, ...] where
     every item carries `raw_content` > 100 chars, so the conductor uses the tweet
-    text directly and never scrapes x.com. Set TWITTERAPI_IO_KEY in the env; with
+    text directly and never scrapes x.com. Set BLIPBIRD_API_KEY or TWITTERAPI_IO_KEY in the env; with
     no key the retriever returns [] (it never emits a bare x.com href).
     """
 
@@ -439,8 +439,10 @@ class TwitterAPISearch:
         # `_search()` path that passes extra kwargs (xquik accepts **kwargs).
         self.query = query
         self.query_domains = query_domains
-        self.api_key = os.getenv("TWITTERAPI_IO_KEY")
-        self.base_url = TWITTERAPI_BASE_URL
+        # Never forward the replacement credential to a custom legacy host.
+        blipbird_key = os.getenv("BLIPBIRD_API_KEY", "").strip()
+        self.api_key = blipbird_key or os.getenv("TWITTERAPI_IO_KEY")
+        self.base_url = "https://api.blipbird.com" if blipbird_key else TWITTERAPI_BASE_URL
         self.query_type = TWITTERAPI_QUERY_TYPE
         self.timeout = TWITTERAPI_TIMEOUT
         self.max_pages = max(1, TWITTERAPI_MAX_PAGES_PER_QUERY)
@@ -456,7 +458,7 @@ class TwitterAPISearch:
         """Search X via TwitterAPI.io. Returns [] on any failure / missing key —
         never raises into the conductor, never returns a bare scrapeable href."""
         if not self.api_key:
-            logger.info("TwitterAPISearch: TWITTERAPI_IO_KEY unset -> no X results")
+            logger.info("TwitterAPISearch: no read key configured -> no X results")
             return []
         try:
             return self._search(max_results)
