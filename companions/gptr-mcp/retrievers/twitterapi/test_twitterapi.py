@@ -333,13 +333,29 @@ class TestSearch(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         # default-on key for most search tests
-        e = mock.patch.dict(os.environ, {"TWITTERAPI_IO_KEY": "test-key"})
+        e = mock.patch.dict(os.environ, {"TWITTERAPI_IO_KEY": "test-key", "BLIPBIRD_API_KEY": ""})
         e.start()
         self.addCleanup(e.stop)
 
     def _with_fresh_gate(self, max_calls=100):
         g = _BudgetGate(window_seconds=300, max_calls=max_calls, min_interval=0)
         return mock.patch.object(ta, "get_default_gate", return_value=g), g
+
+    def test_blipbird_key_is_paired_with_its_own_host(self):
+        with mock.patch.dict(os.environ, {"BLIPBIRD_API_KEY": "new"}), mock.patch.object(
+            ta, "TWITTERAPI_BASE_URL", "https://custom.example"
+        ):
+            retriever = TwitterAPISearch("news")
+            self.assertEqual(retriever.base_url, "https://api.blipbird.com")
+            self.assertEqual(retriever.api_key, "new")
+
+    def test_empty_blipbird_key_keeps_custom_deployment(self):
+        with mock.patch.dict(os.environ, {"BLIPBIRD_API_KEY": "  "}), mock.patch.object(
+            ta, "TWITTERAPI_BASE_URL", "https://custom.example"
+        ):
+            retriever = TwitterAPISearch("news")
+            self.assertEqual(retriever.base_url, "https://custom.example")
+            self.assertEqual(retriever.api_key, "test-key")
 
     def test_missing_key_returns_empty(self):
         with mock.patch.dict(os.environ, {}, clear=False):
