@@ -200,8 +200,8 @@ The full deep-research workflow uses seven MCPs. The middle three (`context7` + 
   "env": {
     "OPENAI_API_KEY": "YOUR_OPENAI_API_KEY",
     "TAVILY_API_KEY": "YOUR_TAVILY_API_KEY",
-    "TWITTERAPI_IO_KEY": "YOUR_TWITTERAPI_IO_KEY",
-    "RETRIEVER": "social_openai,twitterapi,tavily",
+    "MONID_API_KEY": "YOUR_MONID_API_KEY",
+    "RETRIEVER": "social_openai,x_search,tavily",
     "SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
     "SOCIAL_OPENAI_MODEL": "gpt-4o",
     "FAST_LLM": "openai:gpt-4o-mini",
@@ -211,7 +211,7 @@ The full deep-research workflow uses seven MCPs. The middle three (`context7` + 
 }
 ```
 
-> The `social_openai` + `twitterapi` retrievers above are a **first-party opt-in add-on**, not part of a vanilla GPT Researcher install. Enable them once via [`companions/gptr-mcp/CUSTOM_RETRIEVERS.md`](companions/gptr-mcp/CUSTOM_RETRIEVERS.md). Until you do, use `"RETRIEVER": "tavily"` — otherwise GPT Researcher silently falls back to Tavily for the unknown names (no error, no social results). No paid X key? Drop `twitterapi` and set `SOCIAL_OPENAI_DOMAINS` to `reddit.com,x.com,youtube.com`. `social_openai`'s Reddit results come from the third-party [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive (off-IP, not reddit.com) — comment text is near-real-time but engagement scores lag ~36h, so don't treat Reddit scores as current.
+> The `social_openai` + `x_search` retrievers above are a **first-party opt-in add-on**, not part of a vanilla GPT Researcher install. Enable them once via [`companions/gptr-mcp/CUSTOM_RETRIEVERS.md`](companions/gptr-mcp/CUSTOM_RETRIEVERS.md). Until you do, use `"RETRIEVER": "tavily"` — otherwise GPT Researcher silently falls back to Tavily for the unknown names (no error, no social results). No Monid key? Drop `x_search`; X is then not covered. `social_openai`'s Reddit results come from the third-party [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive (off-IP, not reddit.com) — comment text is near-real-time but engagement scores lag ~36h, so don't treat Reddit scores as current.
 
 Sign-up links:
 - Context7: https://context7.com
@@ -221,7 +221,7 @@ Sign-up links:
 - Brightdata Web Unlocker (paid; optional): https://brightdata.com
 - OpenAI (for gptr-mcp): https://platform.openai.com/api-keys
 - Tavily (for gptr-mcp fallback retriever): https://tavily.com
-- TwitterAPI.io (for gptr-mcp's `twitterapi` retriever; paid, opt-in): https://twitterapi.io
+- Monid (for gptr-mcp's `x_search` retriever; paid, opt-in): https://monid.ai
 
 `exa-answer`, `jina`, and `brightdata_fallback` are **bundled in this repo** under [`companions/`](companions/) — each is a single-file Python MCP server with a `requirements.txt`. `jina` is self-hosted rather than pointed at `https://mcp.jina.ai/v1` because the hosted server's search family routes through a paid-only lane that refuses free-tier trial credits and reports the refusal as `Internal Server Error`; see [`companions/jina-mcp/README.md`](companions/jina-mcp/README.md). `gptr-mcp` is the [upstream MCP shim](https://github.com/assafelovic/gptr-mcp) around [GPT Researcher](https://github.com/assafelovic/gpt-researcher) — `companions/gptr-mcp/install.sh` clones it into a sibling directory rather than vendoring source. Install per [`docs/guides/setup-companions.md`](docs/guides/setup-companions.md).
 
@@ -397,7 +397,8 @@ If the header is absent: relay the subagent's full output as normal.
 | CoT reasoning over evidence | mcp__gigaxity-deep-research__reason | — |
 | Exploratory expansion + gap detection | mcp__gigaxity-deep-research__discover | — |
 | Quick conversational LLM answer | mcp__gigaxity-deep-research__ask | mcp__exa-answer__exa_answer |
-| Social-first research (Reddit / X / YouTube — "what do people think") | mcp__gptr-mcp__quick_search | mcp__exa__web_search_advanced_exa with `includeDomains=["reddit.com"]` |
+| Social-first research (Reddit / YouTube — "what do people think") | mcp__gptr-mcp__quick_search | mcp__exa__web_search_advanced_exa with `includeDomains=["reddit.com"]` |
+| X/Twitter posts and what people say on X | mcp__gptr-mcp__deep_research (`quick_search` never reaches X) | mcp__exa__web_search_advanced_exa with `includeDomains=["x.com"]` |
 | Deep social research (multi-hop community sentiment) | mcp__gptr-mcp__deep_research | — |
 
 **AVOID:** `mcp__jina__expand_query` — 12,000 tokens/call. Rewrite query variants in the prompt instead. Not exposed by the bundled server at all.
@@ -424,7 +425,8 @@ When the user supplies a specific URL, route by URL type:
 | Paywalled / Cloudflare / CAPTCHA | mcp__brightdata_fallback__scrape_as_markdown (direct) | mcp__exa__crawling_exa |
 | PDF files | dedicated PDF reader (e.g. pdf_reader MCP if installed) | mcp__jina__extract_pdf |
 | URL subpage crawl (multiple pages from one site) | mcp__exa__crawling_exa with subpages | — |
-| Reddit / X / YouTube discussion or community sentiment | mcp__gptr-mcp__quick_search | mcp__exa__web_search_advanced_exa with `includeDomains=["reddit.com"]` |
+| Reddit / YouTube discussion or community sentiment | mcp__gptr-mcp__quick_search | mcp__exa__web_search_advanced_exa with `includeDomains=["reddit.com"]` |
+| X/Twitter discussion | mcp__gptr-mcp__deep_research | mcp__exa__web_search_advanced_exa with `includeDomains=["x.com"]` |
 | LinkedIn (gptr-mcp's social retriever excludes LinkedIn) | mcp__exa__web_search_advanced_exa with `includeDomains=["linkedin.com"]` | mcp__jina__search_web with `site="linkedin.com"` |
 
 ---

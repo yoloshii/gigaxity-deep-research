@@ -11,7 +11,7 @@ Web search and documentation lookup miss two patterns that AI agents need:
 1. **Lived-experience knowledge** — "What does it actually feel like to switch from X to Y?" "What unexpected gotchas hit people who deployed this?" Answers live on Reddit, X, and YouTube comments, not in docs.
 2. **Recency tied to community sentiment** — "Are people happy with the new release?" "What's the consensus on this design choice?" Search engines surface news; the actual sentiment lives on social platforms.
 
-The `social_openai` and `twitterapi` retrievers surface this kind of content — Reddit comments (fetched off-IP via the Arctic Shift archive), YouTube, and native X/Twitter search. They're a **first-party opt-in add-on shipped in this companion** (not part of a vanilla GPT Researcher install); enable them once via **[CUSTOM_RETRIEVERS.md](CUSTOM_RETRIEVERS.md)**. Paired with the rest of the stack you cover docs (Context7) + code (Exa) + general web (Jina) + real-people-experiences (gptr-mcp).
+The `social_openai` and `x_search` retrievers surface this kind of content — Reddit comments (fetched off-IP via the Arctic Shift archive), YouTube, and native X/Twitter search. They're a **first-party opt-in add-on shipped in this companion** (not part of a vanilla GPT Researcher install); enable them once via **[CUSTOM_RETRIEVERS.md](CUSTOM_RETRIEVERS.md)**. Paired with the rest of the stack you cover docs (Context7) + code (Exa) + general web (Jina) + real-people-experiences (gptr-mcp).
 
 ## Install
 
@@ -30,21 +30,21 @@ What it does:
 # the source lands at $HOME/Projects/gptr-mcp-source.
 git clone https://github.com/assafelovic/gptr-mcp.git ../../../gptr-mcp-source
 
-# Optional: pin a ref instead of tracking main
+# Optional: pin a ref instead of tracking master
 cd ../../../gptr-mcp-source
-git checkout <tag-or-commit>      # e.g. v0.x.y; defaults to main
+git checkout <tag-or-commit>      # e.g. v0.x.y; defaults to master
 
 # Creates a venv next to the source
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-`./install.sh` accepts `GPTR_MCP_REF=<tag-or-commit>` for the same effect — the default is `main`. You can run those steps yourself if you'd rather not run a script.
+`./install.sh` accepts `GPTR_MCP_REF=<tag-or-commit>` for the same effect — the default is `master`. You can run those steps yourself if you'd rather not run a script.
 
 ## Configure
 
 ```bash
-cd ../gptr-mcp-source
+cd ../../../gptr-mcp-source
 cp ../gigaxity-deep-research/companions/gptr-mcp/env.example .env
 ```
 
@@ -78,16 +78,17 @@ Add to `~/.claude.json` under `mcpServers`:
 
 This is the stock vanilla config. For the social-first retrievers, switch `RETRIEVER` per [Enable social-first retrievers](#enable-social-first-retrievers-opt-in) below.
 
-After restart, four tools become callable:
+After restart, five tools become callable:
 
 - `mcp__gptr-mcp__quick_search` — fast social-first lookup
 - `mcp__gptr-mcp__deep_research` — multi-hop social-first research
 - `mcp__gptr-mcp__get_research_context` — retrieve prior research session context
 - `mcp__gptr-mcp__get_research_sources` — extract sources from prior research
+- `mcp__gptr-mcp__write_report` — write a report from a prior `deep_research` session
 
 ## Enable social-first retrievers (opt-in)
 
-`social_openai` (Reddit + YouTube) and `twitterapi` (native X/Twitter) are first-party retrievers shipped in this companion under [`retrievers/`](retrievers/) — they are **not** in a vanilla GPT Researcher install. Turning them on is a one-time ~2-minute step: clone the GPT Researcher library at the pinned tag (`v3.5.0`), drop the two packages in, apply a 3-file registry patch, install it editable into the venv.
+`social_openai` (Reddit + YouTube) and `x_search` (native X/Twitter) are first-party retrievers shipped in this companion under [`retrievers/`](retrievers/) — they are **not** in a vanilla GPT Researcher install. Turning them on is a one-time ~2-minute step: clone the GPT Researcher library at the pinned tag (`v3.5.0`), drop the two packages in, apply a 3-file registry patch, install it editable into the venv.
 
 **Full procedure: [CUSTOM_RETRIEVERS.md](CUSTOM_RETRIEVERS.md).**
 
@@ -97,8 +98,8 @@ Once enabled, switch the `gptr-mcp` `env` block to the social-first config:
   "env": {
     "OPENAI_API_KEY": "your-openai-api-key-placeholder",
     "TAVILY_API_KEY": "your-tavily-api-key-placeholder",
-    "TWITTERAPI_IO_KEY": "your-twitterapi-io-key-placeholder",
-    "RETRIEVER": "social_openai,twitterapi,tavily",
+    "MONID_API_KEY": "your-monid-api-key-placeholder",
+    "RETRIEVER": "social_openai,x_search,tavily",
     "SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
     "SOCIAL_OPENAI_MODEL": "gpt-4o",
     "FAST_LLM": "openai:gpt-4o-mini",
@@ -107,8 +108,9 @@ Once enabled, switch the `gptr-mcp` `env` block to the social-first config:
   }
 ```
 
-- X is handled by the native `twitterapi` retriever, so `x.com` is dropped from `SOCIAL_OPENAI_DOMAINS` (don't list X in both). No paid X key? Drop `twitterapi` and use `RETRIEVER=social_openai,tavily` with `SOCIAL_OPENAI_DOMAINS=reddit.com,x.com,youtube.com`.
-- ⚠️ Pointing `RETRIEVER` at `social_openai`/`twitterapi` **without** enabling them makes GPT Researcher silently fall back to Tavily — no error, no social results. Run the verify step in CUSTOM_RETRIEVERS.md after enabling.
+- X is handled by the native `x_search` retriever, so `x.com` is dropped from `SOCIAL_OPENAI_DOMAINS`. No Monid key? Drop `x_search`; X is then not covered. Don't add `x.com` to `SOCIAL_OPENAI_DOMAINS` instead: that returns bare links with no post text.
+- Upgrading from the old `twitterapi` retriever? TwitterAPI.io closed on 2026-12-19. See [Upgrading](CUSTOM_RETRIEVERS.md#upgrading-from-twitterapi).
+- ⚠️ Pointing `RETRIEVER` at `social_openai`/`x_search` **without** enabling them makes GPT Researcher silently fall back to Tavily — no error, no social results. Run the verify step in CUSTOM_RETRIEVERS.md after enabling.
 
 ## When to route here
 
@@ -116,7 +118,8 @@ The bundled [`research-workflow` skill](../../skills/research-workflow/SKILL.md)
 
 | Signal | Route |
 |---|---|
-| Query mentions Reddit, X/Twitter, or YouTube explicitly | `mcp__gptr-mcp__quick_search` |
+| Query mentions Reddit or YouTube explicitly | `mcp__gptr-mcp__quick_search` |
+| Query needs X/Twitter posts | `mcp__gptr-mcp__deep_research` (`quick_search` asks only the first retriever, which is not `x_search`) |
 | Query asks for "real user experiences" / "what people think" / "honest opinions" | `mcp__gptr-mcp__quick_search` |
 | Query asks about troubleshooting where official docs are insufficient | `mcp__gptr-mcp__quick_search` (with site filter `site:reddit.com`) |
 | Query needs cross-platform community sentiment | `mcp__gptr-mcp__deep_research` |
@@ -138,4 +141,4 @@ MIT. Upstream `gptr-mcp` is also MIT — compatible with this repo's licensing.
 
 The `install.sh` here is the integration glue, not the project itself. Same pattern as SearXNG.
 
-The one thing this companion *does* ship is our own first-party retriever add-on under [`retrievers/`](retrievers/) (`social_openai` + `twitterapi`) — that's our code, not upstream's, so it carries no upstream-sync burden. It's grafted onto your clone as an opt-in step; see [CUSTOM_RETRIEVERS.md](CUSTOM_RETRIEVERS.md).
+The one thing this companion *does* ship is our own first-party retriever add-on under [`retrievers/`](retrievers/) (`social_openai` + `x_search`) — that's our code, not upstream's, so it carries no upstream-sync burden. It's grafted onto your clone as an opt-in step; see [CUSTOM_RETRIEVERS.md](CUSTOM_RETRIEVERS.md).

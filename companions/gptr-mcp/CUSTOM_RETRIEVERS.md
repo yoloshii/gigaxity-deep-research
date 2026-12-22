@@ -3,7 +3,7 @@
 The `gptr-mcp` companion clones **vanilla** upstream GPT Researcher, which ships
 a fixed set of retrievers (Tavily, Google, Bing, SearXNG, …). The two retrievers
 the rest of this stack's docs reference — **`social_openai`** and
-**`twitterapi`** — are **not** in a vanilla install. They live here, in this
+**`x_search`** — are **not** in a vanilla install. They live here, in this
 repo, as a first-party add-on you enable once.
 
 This is deliberately **opt-in**: out of the box the companion runs as a stock
@@ -23,12 +23,16 @@ social-first retrievers. Budget ~2 minutes.
 | Retriever | Backs | How it works |
 |---|---|---|
 | `social_openai` | Reddit + YouTube (and any domain you list) | OpenAI's `web_search` tool with an `allowed_domains` filter. Reddit threads are resolved to comment text **off-IP** via the [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive API — reddit.com is never contacted directly (it 403s scrapers and rate-limits by IP). |
-| `twitterapi` | X / Twitter | Native [TwitterAPI.io](https://twitterapi.io) `advanced_search` — returns full tweet objects (text + engagement + author) in one call and hands them to the conductor as pre-fetched content. x.com is never scraped from your IP. |
+| `x_search` | X / Twitter | X search through [Monid](https://monid.ai), a pay-per-call gateway, with **your own key**. Returns posts with text, author and engagement (bookmarks included) as pre-fetched content. Two search sources sit behind the one key; the second is asked when the first fails or finds nothing. |
 
-Both retrievers set `raw_content` on every result, so GPT Researcher uses the
-fetched text directly and never scrapes the social URL. Both degrade safely:
-on a missing key, error, or budget cap they return **nothing** rather than a
-bare scrapeable href.
+Reddit results from `social_openai` and every result from `x_search` carry
+`raw_content`, so GPT Researcher uses that text and does not scrape the link. When
+one of them cannot be read it is dropped, never returned as a bare link. YouTube and any other domain you add to `social_openai` come back as
+plain links, which GPT Researcher does open.
+
+> **This covers these two retrievers only.** Tavily and other web retrievers can
+> also return X or Reddit links, and GPT Researcher opens those from your IP like
+> any other page.
 
 ### A note on the Arctic Shift archive (third-party)
 
@@ -66,17 +70,20 @@ this project**. A few things to know:
 1. **The companion is installed.** You've run `./install.sh` and have a
    `gptr-mcp-source/` directory with a `.venv`. If not, do that first
    ([README.md](README.md#install)).
-2. **GPT Researcher ≥ 3.5.0.** These retrievers rely on the conductor's
+2. **GPT Researcher at the git tag v3.5.0.** These retrievers rely on the conductor's
    `raw_content > 100` pre-fetch semantics introduced upstream in commit
    `f1e51ebe`, first released in **v3.5.0**. On older versions the
-   "never scrape the social URL" guarantee is not validated — pin to v3.5.0+.
-   This guide pins the library clone to `v3.5.0`.
+   "never scrape the social URL" behaviour is not validated.
+   Both paths below install that tag. PyPI numbers its releases differently, and
+   the registry patch does not apply to the PyPI packages (0.14.7 to 0.17.0 tested).
+   **This replaces the newer release that `install.sh` pulls in** (0.17.0 in
+   December 2026) with code from May 2026.
 3. **API keys** for whatever you turn on:
    - `OPENAI_API_KEY` — required by `social_openai` (and by GPT Researcher's LLM).
-   - `TWITTERAPI_IO_KEY` — required by `twitterapi`. Paid; get one at
-     <https://twitterapi.io> (roughly $0.10–0.15 per 1,000 tweets at time of
-     writing — check current pricing). Leave it unset and `twitterapi` is a
-     silent no-op (safe).
+   - `MONID_API_KEY` — required by `x_search`. Paid, prepaid balance; get one at
+     <https://monid.ai> (about $0.0004 per search of up to 20 posts in December
+     2026 — check current pricing). Leave it unset and X is not searched; the
+     server logs a warning.
 
 ---
 
@@ -99,22 +106,22 @@ git checkout v3.5.0
 
 # 2. Drop in the two first-party retriever packages
 cp -r "$COMPANION_DIR/retrievers/social_openai" gpt_researcher/retrievers/
-cp -r "$COMPANION_DIR/retrievers/twitterapi"    gpt_researcher/retrievers/
+cp -r "$COMPANION_DIR/retrievers/x_search"      gpt_researcher/retrievers/
 
-# 3. Wire them into the registry (adds 2 lines to each of 3 files)
+# 3. Wire them into the registry (3 files)
 git apply "$COMPANION_DIR/retrievers/social-retrievers.patch"
-git diff --stat        # optional: confirm the 3 registry files changed
+git diff --stat        # optional: confirm the 3 files changed
 
 # 4. Install the patched library into the companion venv (overrides the pip-pulled copy).
 #    --no-deps because v3.5.0's deps are already satisfied by the gptr-mcp install.
 "$GPTR_MCP_SRC/.venv/bin/pip" install -e . --no-deps
 
 # 5. Verify the retrievers resolve (see "Verify" below)
-"$GPTR_MCP_SRC/.venv/bin/python" - <<'PY'
+"$GPTR_MCP_SRC/.venv/bin/python" -I - <<'PY'
 from gpt_researcher.actions.retriever import get_retriever
 assert get_retriever("social_openai"), "social_openai did NOT register"
-assert get_retriever("twitterapi"), "twitterapi did NOT register"
-print("✓ social_openai + twitterapi registered")
+assert get_retriever("x_search"), "x_search did NOT register"
+print("✓ social_openai + x_search registered")
 PY
 ```
 
@@ -122,7 +129,7 @@ PY
 
 ## Enable it — quick path (patch the installed package)
 
-Faster (no second clone), but it edits files inside the venv's `site-packages`,
+No second clone to keep, but it edits files inside the venv's `site-packages`,
 so **`pip install --upgrade gpt-researcher` wipes it** — you'd re-run this. Use
 the editable-clone path above if you expect to update.
 
@@ -130,41 +137,41 @@ the editable-clone path above if you expect to update.
 COMPANION_DIR="/absolute/path/to/gigaxity-deep-research/companions/gptr-mcp"
 GPTR_MCP_SRC="/absolute/path/to/gptr-mcp-source"
 
-# Locate the installed package and confirm the version floor
-PKG="$("$GPTR_MCP_SRC/.venv/bin/python" -c 'import gpt_researcher,os;print(os.path.dirname(gpt_researcher.__file__))')"
-"$GPTR_MCP_SRC/.venv/bin/pip" show gpt-researcher | grep -i '^Version:'   # must be >= 3.5.0
+# Replace the PyPI package with the pinned tag, then locate it
+"$GPTR_MCP_SRC/.venv/bin/pip" install --force-reinstall --no-deps "gpt-researcher @ git+https://github.com/assafelovic/gpt-researcher@v3.5.0"
+PKG="$("$GPTR_MCP_SRC/.venv/bin/python" -I -c 'import gpt_researcher,os;print(os.path.dirname(gpt_researcher.__file__))')"
 
 # Copy the packages in
 cp -r "$COMPANION_DIR/retrievers/social_openai" "$PKG/retrievers/"
-cp -r "$COMPANION_DIR/retrievers/twitterapi"    "$PKG/retrievers/"
+cp -r "$COMPANION_DIR/retrievers/x_search"      "$PKG/retrievers/"
 
-# Apply the registry patch from the site-packages root (-p1 strips the leading a/)
+# Apply the patch from the site-packages root (-p1 strips the leading a/)
 ( cd "$(dirname "$PKG")" && patch -p1 < "$COMPANION_DIR/retrievers/social-retrievers.patch" )
 
 # Verify
-"$GPTR_MCP_SRC/.venv/bin/python" -c "from gpt_researcher.actions.retriever import get_retriever; assert get_retriever('social_openai') and get_retriever('twitterapi'); print('✓ registered')"
+"$GPTR_MCP_SRC/.venv/bin/python" -I -c "from gpt_researcher.actions.retriever import get_retriever; assert get_retriever('social_openai') and get_retriever('x_search'); print('✓ registered')"
 ```
 
 ---
 
 ## The registry change (for reference / manual application)
 
-The patch touches three files and adds **two lines to each**. If you'd rather
-not use the patch file, apply these by hand to the GPT Researcher library:
+The patch touches three files. If you'd rather not use the patch file, apply
+these by hand to the GPT Researcher library:
 
 **`gpt_researcher/retrievers/__init__.py`** — add the imports and `__all__` entries:
 
 ```python
 from .social_openai.social_openai import SocialOpenAIRetriever
-from .twitterapi.twitterapi import TwitterAPISearch
-# ... and add "SocialOpenAIRetriever", "TwitterAPISearch" to the __all__ list
+from .x_search.x_search import XSearch
+# ... and add "SocialOpenAIRetriever", "XSearch" to the __all__ list
 ```
 
 **`gpt_researcher/retrievers/utils.py`** — add to `VALID_RETRIEVERS`:
 
 ```python
     "social_openai",
-    "twitterapi",
+    "x_search",
 ```
 
 **`gpt_researcher/actions/retriever.py`** — add two `case` branches to `get_retriever()`:
@@ -174,9 +181,9 @@ from .twitterapi.twitterapi import TwitterAPISearch
             from gpt_researcher.retrievers import SocialOpenAIRetriever
             return SocialOpenAIRetriever
 
-        case "twitterapi":
-            from gpt_researcher.retrievers import TwitterAPISearch
-            return TwitterAPISearch
+        case "x_search":
+            from gpt_researcher.retrievers import XSearch
+            return XSearch
 ```
 
 The full unified diff is in [`retrievers/social-retrievers.patch`](retrievers/social-retrievers.patch).
@@ -187,7 +194,7 @@ The full unified diff is in [`retrievers/social-retrievers.patch`](retrievers/so
 
 Once the retrievers are registered, point `RETRIEVER` at them. Recommended
 full social-first config (Reddit + YouTube via `social_openai`, X via native
-`twitterapi`):
+`x_search`):
 
 ```json
 "gptr-mcp": {
@@ -198,8 +205,8 @@ full social-first config (Reddit + YouTube via `social_openai`, X via native
   "env": {
     "OPENAI_API_KEY": "your-openai-api-key-placeholder",
     "TAVILY_API_KEY": "your-tavily-api-key-placeholder",
-    "TWITTERAPI_IO_KEY": "your-twitterapi-io-key-placeholder",
-    "RETRIEVER": "social_openai,twitterapi,tavily",
+    "MONID_API_KEY": "your-monid-api-key-placeholder",
+    "RETRIEVER": "social_openai,x_search,tavily",
     "SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
     "SOCIAL_OPENAI_MODEL": "gpt-4o",
     "FAST_LLM": "openai:gpt-4o-mini",
@@ -210,17 +217,17 @@ full social-first config (Reddit + YouTube via `social_openai`, X via native
 ```
 
 Note `x.com` is **dropped** from `SOCIAL_OPENAI_DOMAINS` here — X is handled by
-the native `twitterapi` retriever, which returns richer data than an OpenAI
-web-search over x.com. Don't list X in both.
+the native `x_search` retriever, which returns the posts themselves.
 
-**No paid X key?** Drop `twitterapi` and let `social_openai` cover X via OpenAI
-web-search (lower fidelity, no engagement metrics):
+**No Monid key?** Drop `x_search`. X is then not covered:
 
 ```jsonc
 "RETRIEVER": "social_openai,tavily",
-"SOCIAL_OPENAI_DOMAINS": "reddit.com,x.com,youtube.com",
-// omit TWITTERAPI_IO_KEY
+"SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
 ```
+
+Don't add `x.com` to `SOCIAL_OPENAI_DOMAINS` as a substitute. That returns bare
+links with no post text, which GPT Researcher then opens from your IP.
 
 ### Environment variables
 
@@ -244,60 +251,97 @@ web-search (lower fidelity, no engagement metrics):
 | `ARCTIC_SHIFT_TIMEOUT` | `15` | Seconds. |
 | `ARCTIC_SHIFT_MIN_INTERVAL` | `0.6` | Min seconds between archive calls (polite to the volunteer API). |
 
-**`twitterapi`**
+**`x_search`**
 
 | Var | Default | Purpose |
 |---|---|---|
-| `TWITTERAPI_IO_KEY` | *(required; else no-op)* | TwitterAPI.io key. |
-| `TWITTERAPI_QUERY_TYPE` | `Top` | `Top` (engagement-ranked) or `Latest`. |
-| `TWITTERAPI_MAX_PAGES_PER_QUERY` | `1` | Search pages per sub-query (each page is a paid call). |
-| `TWITTERAPI_MAX_SEARCH_CALLS_PER_QUERY` | `1` | Hard cap on search calls per sub-query. |
-| `TWITTERAPI_MAX_CALLS_PER_WINDOW` | `60` | Process-wide spend ceiling per rolling window. |
-| `TWITTERAPI_WINDOW_SECONDS` | `300` | Rolling-window length for the spend ceiling. |
-| `TWITTERAPI_MIN_INTERVAL` | `0.5` | Min seconds between calls. |
-| `TWITTERAPI_REPLY_TOP_K` | `0` | `>0` enriches the top-K tweets with their replies (extra paid calls). |
-| `TWITTERAPI_FILTER_RETWEETS` | `true` | Appends `-filter:retweets` to the query. |
-| `TWITTERAPI_QUERY_LANG` | *(empty)* | Optional `lang:` filter. |
-| `TWITTERAPI_MAX_CHARS` | `4000` | Cap on a tweet/thread's rendered text. |
+| `MONID_API_KEY` | *(required)* | Your Monid key. Unset: X is not searched, and the server logs a warning. |
+| `X_SEARCH_QUERY_TYPE` | `Top` | `Top` (popular) or `Latest`. |
+| `X_SEARCH_MAX_CALLS_PER_WINDOW` | `60` | Process-wide cap on paid calls per rolling window. `0` allows none. |
+| `X_SEARCH_WINDOW_SECONDS` | `300` | Length of that window. |
+| `X_SEARCH_TIMEOUT` | `45` | Seconds to wait for one source before moving on. A single slow reply can overrun it. |
+| `X_SEARCH_FILTER_RETWEETS` | `true` | Appends `-filter:retweets` to the query. |
+| `X_SEARCH_QUERY_LANG` | *(empty)* | Optional `lang:` filter. |
+| `X_SEARCH_MAX_CHARS` | `4000` | Cap on a post's text, and on a quoted post's (at least 100). Author and engagement lines come on top. |
 
-`twitterapi` is read-only by construction: requests are host-allowlisted to
-`api.twitterapi.io` and path-allowlisted to four read endpoints. No
-`login_cookie` is ever sent, so it can't act on an account.
+A sub-query makes one paid call, or two when the first source fails or finds nothing. Each call carries
+a `maxCost` of $0.002. `x_search` is read-only: it can reach two fixed paths on `api.monid.ai` and two
+fixed search endpoints behind them, and it refuses redirects. Results are reused for ten minutes.
+
+**Both sources depend on Monid**, and in testing they often returned the same posts, so they may share an
+upstream. The second one covers a failed request, not an outage of the gateway.
+
+**X search is a sample.** No source returns every post, and a post can match without containing every
+word of the query. Don't read "no posts found" as "nobody posted".
 
 ---
 
 ## Verify it's working
 
-**1. The retrievers register** (the load-bearing check — see the footgun below):
+**1. The retrievers register** (the load-bearing check — see the footgun below). `-I` makes Python
+ignore the current folder, so a library clone there cannot pass for the installed package:
 
 ```bash
-/absolute/path/to/gptr-mcp-source/.venv/bin/python -c \
+/absolute/path/to/gptr-mcp-source/.venv/bin/python -I -c \
   "from gpt_researcher.actions.retriever import get_retriever; \
-   assert get_retriever('social_openai') and get_retriever('twitterapi'); \
+   assert get_retriever('social_openai') and get_retriever('x_search'); \
    print('✓ registered')"
 ```
 
-**2. Live smoke** — restart Claude Code (or your harness), then call
-`mcp__gptr-mcp__quick_search` with a social query (e.g. *"what do people on
-Reddit think about <topic>"*). You should get Reddit comment text and, with a
-TwitterAPI key, tweets — not bare links.
-
-**3. (optional) Unit tests** — each package ships its own tests
-(`test_reddit_resolver.py`, `test_twitterapi.py`). With `pytest` in the venv:
+**2. X search works with your key** — this prints posts, or the reason there are none:
 
 ```bash
-/absolute/path/to/gptr-mcp-source/.venv/bin/python -m pytest \
-  gpt_researcher/retrievers/social_openai gpt_researcher/retrievers/twitterapi
+MONID_API_KEY=your-key /absolute/path/to/gptr-mcp-source/.venv/bin/python \
+  -m gpt_researcher.retrievers.x_search.x_search "your query"
+```
+
+**3. Live smoke** — restart Claude Code (or your harness), then call
+`mcp__gptr-mcp__quick_search` with a social query (e.g. *"what do people on
+Reddit think about <topic>"*). You should get Reddit comment text, not bare
+links. `quick_search` only asks the first retriever in `RETRIEVER`, so check X with
+`deep_research` or with step 2.
+
+**4. (optional) Unit tests** — each package ships its own tests
+(`test_reddit_resolver.py`, `test_x_search.py`). They need no network and no keys:
+
+```bash
+/absolute/path/to/gptr-mcp-source/.venv/bin/python -m unittest \
+  gpt_researcher.retrievers.social_openai.test_reddit_resolver \
+  gpt_researcher.retrievers.x_search.test_x_search
 ```
 
 ### ⚠️ The silent-fallback footgun
 
-GPT Researcher resolves retrievers with `get_retriever(name) or get_default_retriever()`.
-If a name **doesn't register** (patch not applied, wrong venv, version too old),
-it **silently falls back to Tavily** — no error, no warning, just zero social
-results. So `RETRIEVER=social_openai,twitterapi,tavily` on an un-patched install
-quietly becomes "Tavily, three times." **Always run check #1 above** after
-enabling; if it asserts cleanly, the fallback can't bite you.
+GPT Researcher checks every name in `RETRIEVER` against the folders in
+`gpt_researcher/retrievers/`. **One unknown name replaces the whole list with
+Tavily alone.** The only sign is a warning line in the server output; the tool
+call succeeds and the social results are just missing. If the folder is there but
+the patch is not applied, the name passes that check and Tavily answers in its
+place, with no warning at all. **Always run check #1 above** after enabling, and
+remove `twitterapi` from `RETRIEVER` if you used the old add-on.
+
+---
+
+## Upgrading from `twitterapi`
+
+TwitterAPI.io, which the old `twitterapi` retriever called, closed on 2026-12-19. Its API answers HTTP
+410, and the old retriever turned that into an empty result, so `deep_research` skipped X without an
+error. To move to `x_search`:
+
+1. **Undo the old add-on.**
+   - *Editable clone:* in your GPT Researcher clone, run `git checkout -- gpt_researcher` (this drops every
+     edit you made there, so save your own first), then delete `gpt_researcher/retrievers/twitterapi/`.
+   - *Patched package:* delete `retrievers/twitterapi/` from the installed package. The quick path's own
+     reinstall step undoes the rest.
+2. **Install the new one.** For an editable clone, set `COMPANION_DIR` and `GPTR_MCP_SRC` to absolute paths,
+   `cd` into the clone, and repeat steps 2 to 5 of
+   [the recommended path](#enable-it--recommended-path-editable-library-clone). Otherwise repeat all of
+   [the quick path](#enable-it--quick-path-patch-the-installed-package).
+3. **Change your config:** `twitterapi` becomes `x_search` in `RETRIEVER`, and `TWITTERAPI_IO_KEY` becomes
+   `MONID_API_KEY`. Leaving the old name in `RETRIEVER` switches off **every** retriever except Tavily.
+
+The `TWITTERAPI_*` variables are no longer read. Reply enrichment (`TWITTERAPI_REPLY_TOP_K`) and
+multi-page searches have no replacement.
 
 ---
 
@@ -312,8 +356,7 @@ enabling; if it asserts cleanly, the fallback can't bite you.
   reason the editable-clone path is recommended.)
 - **If the patch fails to apply** on a newer version, the three registry files
   were refactored upstream — apply the change by hand from
-  [the reference section above](#the-registry-change-for-reference--manual-application);
-  it's two lines per file.
+  [the reference section above](#the-registry-change-for-reference--manual-application).
 
 ---
 
@@ -323,9 +366,9 @@ enabling; if it asserts cleanly, the fallback can't bite you.
 |---|---|---|
 | Social queries return generic web results, no Reddit/X | Retrievers didn't register → silent Tavily fallback | Run verify check #1; re-apply the patch in the **correct venv**. |
 | `social_openai` errors on `filters` | `SOCIAL_OPENAI_MODEL=gpt-4o-mini` | Use `gpt-4o` or higher — mini doesn't support `web_search` domain filters. |
-| No X results despite `twitterapi` in `RETRIEVER` | `TWITTERAPI_IO_KEY` unset, or budget window exhausted | Set the key; check `TWITTERAPI_MAX_CALLS_PER_WINDOW`. Unset key = intentional silent no-op. |
-| Reddit results thin or missing | Arctic Shift unreachable / thread not archived | Confirmed safe — Reddit is never scraped directly; thin threads fall back to the search snippet or drop. Check `ARCTIC_SHIFT_ENABLED`. |
-| Patch `git apply` fails | gpt-researcher not at v3.5.0, or upstream refactored the files | Check out `v3.5.0`, or apply the 2-lines-per-file change manually. |
+| No X results despite `x_search` in `RETRIEVER` | `MONID_API_KEY` unset or refused, no credit left, spend cap reached, or both sources down | `deep_research` returns no error; the reason is in the server log (`x_search:` lines). Verify check #2 tests the key and the sources, but it runs in its own process, so it cannot see the server's spend cap. |
+| Reddit results thin or missing | Arctic Shift unreachable / thread not archived | `social_openai` never scrapes Reddit; thin threads fall back to the search snippet or drop. Check `ARCTIC_SHIFT_ENABLED`. |
+| Patch `git apply` fails | gpt-researcher not at v3.5.0, or upstream refactored the files | Check out `v3.5.0`, or apply the change manually. |
 
 ---
 

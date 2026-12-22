@@ -1,12 +1,12 @@
 diff --git a/gpt_researcher/actions/retriever.py b/gpt_researcher/actions/retriever.py
-index e8d15011..300bf372 100644
+index e8d1501..0f5e385 100644
 --- a/gpt_researcher/actions/retriever.py
 +++ b/gpt_researcher/actions/retriever.py
 @@ -31,6 +31,8 @@ def get_retriever(retriever: str):
          - custom: Custom user-defined retriever
          - mcp: Model Context Protocol retriever
          - xquik: Xquik X/Twitter search
-+        - twitterapi: TwitterAPI.io X/Twitter native advanced_search
++        - x_search: X/Twitter search through Monid
 +        - social_openai: OpenAI web_search over social domains (off-IP reddit comments)
      """
      match retriever:
@@ -20,16 +20,16 @@ index e8d15011..300bf372 100644
 +
 +            return SocialOpenAIRetriever
 +
-+        case "twitterapi":
-+            from gpt_researcher.retrievers import TwitterAPISearch
++        case "x_search":
++            from gpt_researcher.retrievers import XSearch
 +
-+            return TwitterAPISearch
++            return XSearch
 +
          case _:
              return None
  
 diff --git a/gpt_researcher/retrievers/__init__.py b/gpt_researcher/retrievers/__init__.py
-index fa50beb6..afb88546 100644
+index fa50beb..6492b99 100644
 --- a/gpt_researcher/retrievers/__init__.py
 +++ b/gpt_researcher/retrievers/__init__.py
 @@ -15,6 +15,8 @@ from .mcp import MCPRetriever
@@ -37,7 +37,7 @@ index fa50beb6..afb88546 100644
  from .xquik.xquik import XquikSearch
  from .openalex.openalex import OpenAlexSearch
 +from .social_openai.social_openai import SocialOpenAIRetriever
-+from .twitterapi.twitterapi import TwitterAPISearch
++from .x_search.x_search import XSearch
  
  __all__ = [
      "TavilySearch",
@@ -48,10 +48,10 @@ index fa50beb6..afb88546 100644
 -    "OpenAlexSearch"
 +    "OpenAlexSearch",
 +    "SocialOpenAIRetriever",
-+    "TwitterAPISearch"
++    "XSearch"
  ]
 diff --git a/gpt_researcher/retrievers/utils.py b/gpt_researcher/retrievers/utils.py
-index 37e75fe8..8924345e 100644
+index 37e75fe..ed1cf46 100644
 --- a/gpt_researcher/retrievers/utils.py
 +++ b/gpt_researcher/retrievers/utils.py
 @@ -76,6 +76,8 @@ VALID_RETRIEVERS = [
@@ -59,7 +59,7 @@ index 37e75fe8..8924345e 100644
      "xquik",
      "openalex",
 +    "social_openai",
-+    "twitterapi",
++    "x_search",
      "mock"
  ]
  
