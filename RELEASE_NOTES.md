@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## v0.15.0 (2026-12-22)
 
 **`deep_research` had stopped searching X, and did not say so.** The opt-in `twitterapi` retriever called TwitterAPI.io, which closed on 2026-12-19. The retriever turned the HTTP 410 into an empty result.
 
