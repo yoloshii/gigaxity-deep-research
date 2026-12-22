@@ -17,10 +17,10 @@ PARENT_PARENT="$( dirname "$PARENT_REPO" )"
 
 UPSTREAM_URL="https://github.com/assafelovic/gptr-mcp.git"
 # Default ref. Override with `GPTR_MCP_REF=v0.x.y ./install.sh` to pin to a
-# specific tag or commit. Default is `main` because the upstream does not yet
+# specific tag or commit. Default is `master` because the upstream does not yet
 # publish stable tagged releases — accept that re-running the script may pull
 # breaking changes and pin a ref if you need reproducibility.
-GPTR_MCP_REF="${GPTR_MCP_REF:-main}"
+GPTR_MCP_REF="${GPTR_MCP_REF:-master}"
 TARGET_DIR="$PARENT_PARENT/gptr-mcp-source"
 
 echo "Installing gptr-mcp companion"
@@ -63,4 +63,4 @@ echo "Next steps:"
 echo "  1. cp $SCRIPT_DIR/env.example $TARGET_DIR/.env"
 echo "  2. Edit $TARGET_DIR/.env — set OPENAI_API_KEY and TAVILY_API_KEY"
 echo "  3. Register the MCP with Claude Code per $SCRIPT_DIR/README.md"
-echo "  4. Smoke test: $TARGET_DIR/.venv/bin/python $TARGET_DIR/server.py < /dev/null"
+echo "  4. Restart Claude Code and check that the mcp__gptr-mcp__* tools are listed"

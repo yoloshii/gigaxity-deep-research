@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**`deep_research` had stopped searching X, and did not say so.** The opt-in `twitterapi` retriever called TwitterAPI.io, which closed on 2026-12-19. The retriever turned the HTTP 410 into an empty result.
+
+- **New `x_search` retriever** in `companions/gptr-mcp/retrievers/`. It searches X through [Monid](https://monid.ai) with your own `MONID_API_KEY`, and asks a second source when the first fails or finds nothing. `python -m gpt_researcher.retrievers.x_search.x_search "query"` checks a key and names the reason when a search fails.
+- **Breaking for users of the old retriever.** Rename `twitterapi` to `x_search` in `RETRIEVER` and set `MONID_API_KEY`. GPT Researcher replaces the whole retriever list with Tavily when it meets an unknown name, so an old config switches the other retrievers off too. The `TWITTERAPI_*` variables, reply enrichment and multi-page searches are gone. Steps: [Upgrading from `twitterapi`](companions/gptr-mcp/CUSTOM_RETRIEVERS.md#upgrading-from-twitterapi).
+- **Docs corrected.** Listing `x.com` in `SOCIAL_OPENAI_DOMAINS` when you have no X key is no longer suggested: it returned bare links, never post text. The guide now says that web retrievers such as Tavily can still return X and Reddit links, which GPT Researcher opens from your IP. Its quick path now installs the pinned v3.5.0 tag first; the registry patch never applied to the PyPI packages it assumed.
+- **`install.sh` works again without arguments.** It checked out `main` from upstream `gptr-mcp`, whose only branch is `master`, and stopped there.
+
 **Companion SearXNG config re-validated against upstream 2026.12.16.** Config, docs and two docstrings only; no behaviour change.
 
 Upstream SearXNG changed three things since 2026.9.30 that the bundled `companions/searxng/settings.yml.example` relied on:
