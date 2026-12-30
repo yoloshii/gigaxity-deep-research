@@ -1,19 +1,19 @@
 diff --git a/gpt_researcher/actions/retriever.py b/gpt_researcher/actions/retriever.py
-index e8d1501..0f5e385 100644
+index 03dc6b3..71462b9 100644
 --- a/gpt_researcher/actions/retriever.py
 +++ b/gpt_researcher/actions/retriever.py
-@@ -31,6 +31,8 @@ def get_retriever(retriever: str):
-         - custom: Custom user-defined retriever
+@@ -43,6 +43,8 @@ def get_retriever(retriever: str):
          - mcp: Model Context Protocol retriever
          - xquik: Xquik X/Twitter search
+         - getxapi: GetXAPI X/Twitter search
 +        - x_search: X/Twitter search through Monid
 +        - social_openai: OpenAI web_search over social domains (off-IP reddit comments)
-     """
-     match retriever:
-         case "google":
-@@ -102,6 +104,16 @@ def get_retriever(retriever: str):
  
-             return OpenAlexSearch
+     Any other name is looked up among installed plugins registered under the
+     ``gpt_researcher.retrievers`` entry-point group. Built-in names always win.
+@@ -133,6 +135,16 @@ def get_retriever(retriever: str):
+ 
+             return GetXAPISearch
  
 +        case "social_openai":
 +            from gpt_researcher.retrievers import SocialOpenAIRetriever
@@ -26,13 +26,13 @@ index e8d1501..0f5e385 100644
 +            return XSearch
 +
          case _:
-             return None
+             return _load_plugin_retriever(retriever)
  
 diff --git a/gpt_researcher/retrievers/__init__.py b/gpt_researcher/retrievers/__init__.py
-index fa50beb..6492b99 100644
+index cba4911..8eb16c4 100644
 --- a/gpt_researcher/retrievers/__init__.py
 +++ b/gpt_researcher/retrievers/__init__.py
-@@ -15,6 +15,8 @@ from .mcp import MCPRetriever
+@@ -19,6 +19,8 @@ from .mcp import MCPRetriever
  from .bocha.bocha import BoChaSearch
  from .xquik.xquik import XquikSearch
  from .openalex.openalex import OpenAlexSearch
@@ -41,7 +41,7 @@ index fa50beb..6492b99 100644
  
  __all__ = [
      "TavilySearch",
-@@ -33,5 +35,7 @@ __all__ = [
+@@ -41,5 +43,7 @@ __all__ = [
      "MCPRetriever",
      "BoChaSearch",
      "XquikSearch",
@@ -51,10 +51,10 @@ index fa50beb..6492b99 100644
 +    "XSearch"
  ]
 diff --git a/gpt_researcher/retrievers/utils.py b/gpt_researcher/retrievers/utils.py
-index 37e75fe..ed1cf46 100644
+index bb8260f..b215784 100644
 --- a/gpt_researcher/retrievers/utils.py
 +++ b/gpt_researcher/retrievers/utils.py
-@@ -76,6 +76,8 @@ VALID_RETRIEVERS = [
+@@ -80,6 +80,8 @@ VALID_RETRIEVERS = [
      "mcp",
      "xquik",
      "openalex",

@@ -1,5 +1,14 @@
 # Release notes
 
+## v0.17.0 (2026-12-31)
+
+**The `gptr-mcp` companion's configs named OpenAI models that shut down on 2027-01-14.** Every example used `gpt-4o` and `gpt-4o-mini`, and `social_openai` fell back to `gpt-4o` when no model was set. A config copied from an earlier release stops working on that day.
+
+- **New models:** `gpt-6-luna` for `SOCIAL_OPENAI_MODEL`, `FAST_LLM` and `STRATEGIC_LLM`, `gpt-6.1-terra` for `SMART_LLM`. In a side-by-side test of three Reddit searches, `gpt-6-luna` found 17 to 26 links each, against 5 or 6 with `gpt-4o`, at lower token prices.
+- **`social_openai` and `x_search` now install on GPT Researcher v3.9.1** instead of v3.5.0. The registry patch is remade for that tag and does not apply to v3.5.0. v3.9.1 needs Python 3.12.
+- **GPT Researcher itself changed:** it picks relevant passages by keyword by default (`CONTEXT_FILTER=embeddings` keeps the old way), and it refuses private and local addresses unless `ALLOW_PRIVATE_URLS=true`.
+- **To update,** follow [Upgrading from v0.16.0](companions/gptr-mcp/CUSTOM_RETRIEVERS.md#upgrading-from-v0160). Changing the models alone on v3.5.0 is not tested.
+
 ## v0.16.0 (2026-12-30)
 
 **Reddit research had stopped returning comments, and did not say so.** The opt-in `social_openai` retriever read threads from the Arctic Shift archive, which Reddit cut off in December 2026. Every thread then fell back to a search snippet or was dropped.

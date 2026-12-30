@@ -204,10 +204,10 @@ The full deep-research workflow uses seven MCPs. The middle three (`context7` + 
     "MONID_API_KEY": "YOUR_MONID_API_KEY",
     "RETRIEVER": "social_openai,x_search,tavily",
     "SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
-    "SOCIAL_OPENAI_MODEL": "gpt-4o",
-    "FAST_LLM": "openai:gpt-4o-mini",
-    "SMART_LLM": "openai:gpt-4o",
-    "STRATEGIC_LLM": "openai:gpt-4o-mini"
+    "SOCIAL_OPENAI_MODEL": "gpt-6-luna",
+    "FAST_LLM": "openai:gpt-6-luna",
+    "SMART_LLM": "openai:gpt-6.1-terra",
+    "STRATEGIC_LLM": "openai:gpt-6-luna"
   }
 }
 ```

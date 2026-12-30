@@ -225,9 +225,9 @@ Register with Claude Code in `~/.claude.json`:
     "OPENAI_API_KEY": "your-openai-api-key-placeholder",
     "TAVILY_API_KEY": "your-tavily-api-key-placeholder",
     "RETRIEVER": "tavily",
-    "FAST_LLM": "openai:gpt-4o-mini",
-    "SMART_LLM": "openai:gpt-4o",
-    "STRATEGIC_LLM": "openai:gpt-4o-mini"
+    "FAST_LLM": "openai:gpt-6-luna",
+    "SMART_LLM": "openai:gpt-6.1-terra",
+    "STRATEGIC_LLM": "openai:gpt-6-luna"
   }
 }
 ```
@@ -236,7 +236,7 @@ After Claude Code restart, five tools become callable: `mcp__gptr-mcp__quick_sea
 
 ### Enable the social-first retrievers (opt-in)
 
-The config above runs the stock `tavily` retriever. The `social_openai` (Reddit + YouTube) and `x_search` (native X/Twitter) retrievers are a first-party add-on shipped in this repo — they are **not** part of a vanilla GPT Researcher install. Enable them once per **[`companions/gptr-mcp/CUSTOM_RETRIEVERS.md`](../../companions/gptr-mcp/CUSTOM_RETRIEVERS.md)** (clone the library at `v3.5.0`, drop in the two packages, apply a 3-file registry patch, install editable into the venv). Then set in the `env` block: `RETRIEVER=social_openai,x_search,tavily`, `SOCIAL_OPENAI_DOMAINS=reddit.com,youtube.com`, `SOCIAL_OPENAI_MODEL=gpt-4o`, plus `MONID_API_KEY` (paid, from <https://monid.ai> — it pays for X search and for Reddit comments; without one, omit `x_search` from `RETRIEVER` and expect few Reddit results).
+The config above runs the stock `tavily` retriever. The `social_openai` (Reddit + YouTube) and `x_search` (native X/Twitter) retrievers are a first-party add-on shipped in this repo — they are **not** part of a vanilla GPT Researcher install. Enable them once per **[`companions/gptr-mcp/CUSTOM_RETRIEVERS.md`](../../companions/gptr-mcp/CUSTOM_RETRIEVERS.md)** (clone the library at `v3.9.1`, drop in the two packages, apply a 3-file registry patch, install editable into the venv). Then set in the `env` block: `RETRIEVER=social_openai,x_search,tavily`, `SOCIAL_OPENAI_DOMAINS=reddit.com,youtube.com`, `SOCIAL_OPENAI_MODEL=gpt-6-luna`, plus `MONID_API_KEY` (paid, from <https://monid.ai> — it pays for X search and for Reddit comments; without one, omit `x_search` from `RETRIEVER` and expect few Reddit results).
 
 ⚠️ Pointing `RETRIEVER` at `social_openai`/`x_search` **before** enabling them makes GPT Researcher silently fall back to Tavily — no error, no social results. Run the verify step in CUSTOM_RETRIEVERS.md. LinkedIn isn't covered by `social_openai`; for LinkedIn-specific queries use `mcp__exa__web_search_advanced_exa` with `includeDomains=["linkedin.com"]`.
 
