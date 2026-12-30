@@ -1,5 +1,14 @@
 # Release notes
 
+## v0.17.2 (2026-12-31)
+
+**The SearXNG companion's port was open to every network, and its general searches had gone thin.** Config and docs only.
+
+- **The port now listens on `127.0.0.1`.** Docker's published ports bypass ufw, so on a server anyone could use the instance, which has no login. **If the main project runs in Docker on Linux,** start the companion with `SEARXNG_BIND=172.17.0.1`, or it loses its search source: [details](companions/searxng/README.md#wire-to-the-parent-project).
+- **Three more general engines:** Google CSE, Yahoo and Purili. In ten searches each from a home and a datacenter address, all three answered every time, and a search returned 36 to 56 results. Google CSE borrows another site's public search ID, so it can stop without notice.
+- **Update the image.** From the same addresses at the same time, DuckDuckGo answered 0 of 10 searches on 2026.12.16 and 9 of 10 on 2026.12.29.
+- **To update,** copy the new `settings.yml.example` over yours (keep your `secret_key` and `contact_url`), then `docker compose pull && docker compose up -d`.
+
 ## v0.17.1 (2026-12-31)
 
 **A fresh install could not call its model.** `openai` 3 moved from `httpx` to `httpx2` and refuses the `httpx.Timeout` this project passed, so every request that needs the model failed with `TypeError: Invalid timeout`. In Docker and over REST that showed as HTTP 500. Search on its own kept working.

@@ -2,7 +2,7 @@
 #
 # Tuned for use as a JSON API backend feeding the parent project's research
 # connector. Engine selection, categories, weights and timeouts were
-# re-validated against upstream SearXNG on 2026-12-17 (release 2026.12.16).
+# re-validated against upstream SearXNG on 2026-12-31 (release 2026.12.29).
 #
 # Setup:
 #   1. Copy this file to settings.yml
@@ -41,8 +41,11 @@
 # Some blocks that look like IP reputation are TLS fingerprinting.
 # 2026.12.16 includes DuckDuckGo Firefox impersonation with a cached vqd token
 # (searxng #6946, #6979) and Wikimedia-compliant User-Agents (#6870), merged in
-# November, plus an Accept-Language fix (#7027) from December. Pin a dated tag rather than `latest`, so an
-# update is a deliberate step that re-validates `keep_only`.
+# November, plus an Accept-Language fix (#7027) from December.
+# Keep it current: on 2026-12-31, from the same two addresses at the same time,
+# DuckDuckGo answered 0 of 10 searches on 2026.12.16 and 9 of 10 on 2026.12.29.
+# Pin a dated tag rather than `latest`, so an update is a deliberate step that
+# re-validates `keep_only`.
 #
 # Adjust per your jurisdiction — engines blocked from one network often work
 # fine from another. Verify yours rather than trusting this file; see
@@ -58,7 +61,10 @@ use_default_settings:
     keep_only:
       # general web
       - duckduckgo
+      - google cse
       - ayo
+      - yahoo
+      - purili
       - wikipedia
       - wikidata
       # science / academic
@@ -140,7 +146,7 @@ search:
   favicon_resolver: ""
   default_lang: "auto"
   # `ban_time_on_fail`, `max_ban_time_on_fail` and `suspended_times` are
-  # deliberately NOT set, so upstream's defaults apply (2026.12.16: CAPTCHA
+  # deliberately NOT set, so upstream's defaults apply (2026.12.29: CAPTCHA
   # 3600 s, too-many-requests 180 s, access-denied 180 s, Cloudflare CAPTCHA
   # 15 days, reCAPTCHA 7 days). Shorter suspensions re-probe a blocked engine
   # every few minutes, which keeps the instance's IP flagged.
@@ -161,6 +167,16 @@ engines:
     weight: 4
     timeout: 4.0
 
+  - name: google cse
+    # Google results through its embeddable site search; no key. On by default
+    # upstream. 2026-12-31: 20 results on 10 of 10 searches from a residential address and from a US
+    # datacenter address.
+    # It borrows another site's public search ID, so it can stop without notice,
+    # and a burst of about 75 searches in 8 minutes has drawn a 429 elsewhere.
+    disabled: false
+    weight: 4
+    timeout: 5.0
+
   - name: ayo
     # search.ayo.de. Upstream added it in June 2026 and in November rewrote it
     # with a dedicated Anubis solver; it still ships `inactive: true` because
@@ -169,6 +185,20 @@ engines:
     disabled: false
     inactive: false
     weight: 3
+    timeout: 5.0
+
+  - name: yahoo
+    # Ships disabled upstream. 2026-12-31: 7 results on 10 of 10 searches.
+    disabled: false
+    weight: 2
+    timeout: 5.0
+
+  - name: purili
+    # Ships `inactive` upstream, so it needs both flags. 2026-12-31: answered 10
+    # of 10 searches, usually with 10 results.
+    disabled: false
+    inactive: false
+    weight: 2
     timeout: 5.0
 
   - name: wikipedia
@@ -341,8 +371,8 @@ engines:
 #   startpage    — ships `inactive: true` upstream: it now answers only after
 #                  a proof-of-work challenge (searxng PR #6669), which refused
 #                  with "difficulty too high" on the test network.
-#   mojeek       — ships `inactive: true` upstream; served "unusual traffic"
-#                  pages at HTTP 200, which SearXNG parses as a clean zero.
+#   mojeek       — ships `inactive: true` upstream; answers three searches, then
+#                  "access denied" (2026-12-31, two networks).
 #   bing         — served bot-block pages ("Microsoft Official Home Page",
 #                  "Sign in to your account") at HTTP 200 with no error signal.
 #                  RRF fuses on rank, so junk at any weight displaces good results.
@@ -354,11 +384,12 @@ engines:
 #                  depends on server-IP reputation; confirm non-zero results.
 #
 # Removed upstream (naming them does nothing — keep_only drops unknown names):
-# karmasearch (PR #6213), reddit and aol are absent from the 2026.12.16 engine
+# karmasearch (PR #6213), reddit and aol are absent from the 2026.12.29 engine
 # registry. `google` (web) is still registered but ships `disabled: true`, and
 # answers only through a signed-in browser session (discussion #5651). Since
 # 2026-12-16 Google also shows signed-out visitors a "Sign in to continue" page
-# past result 30, so even a working google engine is capped at three pages.
+# past result 30, so even a working google engine is capped at three pages, and
+# its result links now come cloaked (#7086). `google cse` above is separate.
 
 doi_resolvers:
   oadoi.org: "https://oadoi.org/"

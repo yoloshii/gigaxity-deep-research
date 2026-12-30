@@ -12,7 +12,7 @@ Symptom-fix lookup table for common boot and runtime errors. Find your symptom i
 | `ConnectionRefusedError` on first call | SearXNG not running | Start SearXNG; `curl $RESEARCH_SEARXNG_HOST/healthz` should return 200. REST mode: `GET /api/v1/health/connectors` probes every connector at once |
 | MCP server boots but Claude Code shows no tools | `command` in `~/.claude.json` points at wrong Python | Use absolute path to venv's Python |
 | MCP server hangs at startup | SearXNG host unreachable from inside the venv | `curl` from a fresh shell — DNS or firewall issue |
-| `EnvironmentError: RESEARCH_SEARXNG_HOST not reachable` | Localhost binding mismatch | If using Docker for both, use `host.docker.internal` or container DNS |
+| `EnvironmentError: RESEARCH_SEARXNG_HOST not reachable` | Localhost binding mismatch | If using Docker for both, use `host.docker.internal` or container DNS. On Linux, also start the SearXNG companion with `SEARXNG_BIND=172.17.0.1`: by default its port listens on `127.0.0.1` only |
 
 ## LLM endpoint errors
 
