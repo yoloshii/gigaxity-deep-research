@@ -138,7 +138,7 @@ Bundled in this repo with an install script that clones upstream — see [`../..
 }
 ```
 
-> **`social_openai` + `x_search` are opt-in** — not in a vanilla GPT Researcher install. Enable them once via [`companions/gptr-mcp/CUSTOM_RETRIEVERS.md`](../../companions/gptr-mcp/CUSTOM_RETRIEVERS.md); until then use `"RETRIEVER": "tavily"` (otherwise GPT Researcher silently falls back to Tavily — no error, no social results). No Monid key? Drop `x_search`; X is then not covered.
+> **`social_openai` + `x_search` are opt-in** — not in a vanilla GPT Researcher install. Enable them once via [`companions/gptr-mcp/CUSTOM_RETRIEVERS.md`](../../companions/gptr-mcp/CUSTOM_RETRIEVERS.md); until then use `"RETRIEVER": "tavily"` (otherwise GPT Researcher silently falls back to Tavily — no error, no social results). No Monid key? Drop `x_search`; X is then not covered, and Reddit comments are not read.
 
 What it does: surfaces real-world opinions, troubleshooting threads, and community sentiment from Reddit, X/Twitter, and YouTube — content that web search and documentation lookup miss. Routed automatically by the `research-workflow` skill when a query benefits from lived-experience knowledge.
 

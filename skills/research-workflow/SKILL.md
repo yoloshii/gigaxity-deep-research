@@ -1007,18 +1007,20 @@ mcp__gigaxity-deep-research__reason(
 
 ### 6. Don't Cite from Empty-Body URLs (gptr-mcp Reddit/X Quirk)
 
-`mcp__gptr-mcp__quick_search` routes Reddit / YouTube queries through OpenAI's web-search retriever (per the `SOCIAL_OPENAI_DOMAINS` config; X posts need `deep_research`). For anti-scraped domains, the response shape is href-only:
+`mcp__gptr-mcp__quick_search` routes Reddit / YouTube queries through OpenAI's web-search retriever (per the `SOCIAL_OPENAI_DOMAINS` config; X links are dropped, X posts need `deep_research`). A Reddit thread that could be read has its text in `raw_content`, often with nothing in the other fields:
 
 ```json
-{"href": "https://reddit.com/r/.../comments/.../slug-here/", "body": "", "title": ""}
+{"href": "https://reddit.com/r/.../comments/.../slug-here/", "body": "", "title": "", "raw_content": "Thread title\n\nTop comments (25 of 144 in the thread):\n- u/..."}
 ```
 
-The URL is a CANDIDATE, not evidence. Never infer thread content from the URL slug.
+**Look at `raw_content` first.** That text has been fetched and paid for: cite from it, and do not fetch the page again. The exception is a block marked "search snippet": the comments could not be read, so it is a pointer, not evidence. A page with no text in any field is a CANDIDATE, not evidence. Never infer its content from the URL slug.
 
 ```
-❌ quick_search returns {href: ".../granite-docling-hallucinating/", body:"", title:""}
+❌ body and title are empty, raw_content holds 25 comments → fetch the thread again
+✅ body and title are empty, raw_content holds 25 comments → cite from raw_content
+❌ quick_search returns {href: ".../granite-docling-hallucinating/", body:"", title:""} and no raw_content
    → cite as "Reddit users report Granite-Docling hallucinations" based on slug
-✅ quick_search returns href with empty body
+✅ quick_search returns href with no text in any field
    → ToolSearch(query='select:mcp__jina__read_url')
    → mcp__jina__read_url(url=href)  # fetch the actual content
    → cite from the fetched content only
@@ -1026,7 +1028,7 @@ The URL is a CANDIDATE, not evidence. Never infer thread content from the URL sl
    → if also blocked: drop the claim
 ```
 
-Other tools with similar shapes: any search retriever that returns "href-only" snippets on access-controlled domains (LinkedIn, paywalled news, members-only forums). When in doubt, check both `body` and `title` — if both are empty strings, it is a candidate, not evidence.
+Other tools with similar shapes: any search retriever that returns "href-only" snippets on access-controlled domains (LinkedIn, paywalled news, members-only forums). When in doubt, check `raw_content`, `body` and `title` — if all three are empty, it is a candidate, not evidence.
 
 ### 7. Don't Treat a 404'd Repo as Settled — or Trust Its Indexed Metadata
 
@@ -1343,13 +1345,13 @@ uses **`self.retrievers[0]` only**. With the documented `RETRIEVER=social_openai
 `MONID_API_KEY` being set and funded. Only `deep_research` fans out across every configured retriever.
 Consequences:
 
-- **X/Twitter via `quick_search` = href-only web-search passthrough** — no tweet text, no engagement, no
-  author metadata. For real tweet objects use `deep_research` (10-100× the cost). It logs a failed X search on the server and
+- **X/Twitter via `quick_search` = nothing** — `social_openai` drops X links, because they come without post text.
+  For real tweet objects use `deep_research` (10-100× the cost). It logs a failed X search on the server and
   returns no error, so a reply with no X posts does not prove that nobody posted.
 - **YouTube via `quick_search` is metadata-only** for the same reason: `social_openai` special-cases
   **Reddit only**; every other domain passes through with no `raw_content`, and YouTube comments are
   JS-rendered, so the bare href yields nothing citable.
-- **Reddit is the one enriched lane** — its `raw_content` carries real Arctic Shift comment text, off-IP.
+- **Reddit is the one enriched lane** — its `raw_content` carries the thread's title and about 25 real comments, read off-IP through Monid (`MONID_API_KEY` set and funded). A block marked "search snippet" means the comments could not be read: treat it as a pointer, not as what people said.
 
 ```
 ❌ quick_search for "what are people saying on X about <topic>" → expect tweets

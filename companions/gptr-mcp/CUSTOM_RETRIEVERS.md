@@ -22,46 +22,38 @@ social-first retrievers. Budget ~2 minutes.
 
 | Retriever | Backs | How it works |
 |---|---|---|
-| `social_openai` | Reddit + YouTube (and any domain you list) | OpenAI's `web_search` tool with an `allowed_domains` filter. Reddit threads are resolved to comment text **off-IP** via the [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive API — reddit.com is never contacted directly (it 403s scrapers and rate-limits by IP). |
-| `x_search` | X / Twitter | X search through [Monid](https://monid.ai), a pay-per-call gateway, with **your own key**. Returns posts with text, author and engagement (bookmarks included) as pre-fetched content. Two search sources sit behind the one key; the second is asked when the first fails or finds nothing. |
+| `social_openai` | Reddit + YouTube (and any domain you list) | OpenAI's `web_search` tool with an `allowed_domains` filter. Reddit threads are read through [Monid](https://monid.ai) with **your own key**: title, comments and scores. reddit.com is never contacted directly (it 403s scrapers and rate-limits by IP). |
+| `x_search` | X / Twitter | X search through [Monid](https://monid.ai), a pay-per-call gateway, with **your own key**. Returns posts with text, author and engagement (bookmarks included) as pre-fetched content. Three search sources sit behind the one key; the next is asked when one fails or finds nothing. |
 
 Reddit results from `social_openai` and every result from `x_search` carry
 `raw_content`, so GPT Researcher uses that text and does not scrape the link. When
-one of them cannot be read it is dropped, never returned as a bare link. YouTube and any other domain you add to `social_openai` come back as
+one of them cannot be read it is dropped, never returned as a bare link. X links found by `social_openai` are dropped
+too. YouTube and any other domain you add to `social_openai` come back as
 plain links, which GPT Researcher does open.
 
 > **This covers these two retrievers only.** Tavily and other web retrievers can
 > also return X or Reddit links, and GPT Researcher opens those from your IP like
 > any other page.
 
-### A note on the Arctic Shift archive (third-party)
+### Where Reddit threads come from
 
-`social_openai`'s Reddit path reads the
-**[Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive** — a
-free, volunteer-run Reddit data archive that is **not affiliated with Reddit or
-this project**. A few things to know:
+Up to v0.15.0 the text came from the free Arctic Shift archive. Reddit cut the archive off in December 2026,
+so threads are now read live through Monid with **your own key**, the same key `x_search` uses.
 
-- **Be considerate — it's someone else's free infrastructure.** The resolver
-  ships polite defaults: a single-flight lock, a 0.6 s minimum interval between
-  calls, per-thread caching, and a hard 100-comment fetch cap. Don't lower
-  `ARCTIC_SHIFT_MIN_INTERVAL` or raise `ARCTIC_SHIFT_FETCH_LIMIT` aggressively,
-  especially under concurrent research load. If you have heavy or sustained
-  Reddit needs, stand up your own backend (see the last bullet) rather than
-  leaning on the public instance.
-- **It can rate-limit or be down.** On a 429/5xx or timeout the resolver retries
-  once, then degrades safely — the Reddit result falls back to the search
-  snippet or is dropped (reddit.com is never scraped). An outage lowers quality;
-  it never breaks a run.
-- **It's an archive — interpret results accordingly.** Comment *text* is
-  near-real-time, but **engagement scores lag (~36 h)** on fresh threads. The
-  resolver therefore preserves Arctic Shift's returned order instead of
-  re-ranking by score, and shows score as metadata only. Agents consuming these
-  results should not treat Reddit scores as current.
-- **You can turn it off, or swap the backend.** `ARCTIC_SHIFT_ENABLED=false`
-  skips the archive entirely (Reddit results then fall back to the OpenAI search
-  snippet, or drop). The resolver is backend-pluggable — `RedditCommentResolver`
-  runs an ordered list of backends, so a self-hosted or paid off-IP backend can
-  be inserted ahead of the snippet fallback without touching the retriever.
+- **One paid call per thread**, about $0.0005 in December 2026, or two when the first source fails or finds
+  nothing. A research run with ten Reddit threads costs about half a cent. Each call carries a `maxCost` of
+  $0.001, and `REDDIT_MAX_CALLS_PER_WINDOW` caps the calls.
+- **You get the title and up to about 25 comments**, in Reddit's own order, up to `REDDIT_MAX_CHARS`. The post's own
+  text is not included. The header gives Reddit's total ("12 of 144 in the thread"), so a sample is not taken for
+  the whole thread. When the backup source answers, there is no title and no total: the header then says how many
+  comments were read ("12 of 60 read").
+- **No key, no credit, or both sources down:** the thread falls back to what the search returned for it, marked as
+  a search snippet, or is dropped. OpenAI's search often returns a bare link, so without a key expect most threads to
+  be dropped. The server log says why (`reddit` lines). reddit.com is never opened.
+- **Nothing is bought twice.** A thread is reused for ten minutes, and a failed one is not tried again for one.
+- **Turn it off** with `REDDIT_COMMENTS_ENABLED=false`. An old `ARCTIC_SHIFT_ENABLED=false` still counts.
+- **Use your own backend:** `RedditCommentResolver` takes an ordered list of backends, so a self-hosted one can
+  replace Monid without touching the retriever.
 
 ---
 
@@ -80,10 +72,12 @@ this project**. A few things to know:
    December 2026) with code from May 2026.
 3. **API keys** for whatever you turn on:
    - `OPENAI_API_KEY` — required by `social_openai` (and by GPT Researcher's LLM).
-   - `MONID_API_KEY` — required by `x_search`. Paid, prepaid balance; get one at
-     <https://monid.ai> (about $0.0004 per search of up to 20 posts in December
-     2026 — check current pricing). Leave it unset and X is not searched; the
-     server logs a warning.
+   - `MONID_API_KEY` — required by `x_search`, and by `social_openai` for Reddit
+     comments. Paid, prepaid balance; get one at <https://monid.ai>. In December
+     2026 a search of up to 20 posts cost about $0.0004, or $0.003 when the first
+     two sources fail, and a Reddit thread about $0.0005 (check current pricing).
+     Leave it unset and X is not searched and Reddit comments are not read;
+     the server logs an error.
 
 ---
 
@@ -219,15 +213,15 @@ full social-first config (Reddit + YouTube via `social_openai`, X via native
 Note `x.com` is **dropped** from `SOCIAL_OPENAI_DOMAINS` here — X is handled by
 the native `x_search` retriever, which returns the posts themselves.
 
-**No Monid key?** Drop `x_search`. X is then not covered:
+**No Monid key?** Drop `x_search`. X is then not covered, and Reddit threads come back as short search snippets or not at all:
 
 ```jsonc
 "RETRIEVER": "social_openai,tavily",
 "SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
 ```
 
-Don't add `x.com` to `SOCIAL_OPENAI_DOMAINS` as a substitute. That returns bare
-links with no post text, which GPT Researcher then opens from your IP.
+Adding `x.com` to `SOCIAL_OPENAI_DOMAINS` is no substitute: the search returns bare
+links with no post text, so `social_openai` drops them.
 
 ### Environment variables
 
@@ -239,17 +233,17 @@ links with no post text, which GPT Researcher then opens from your IP.
 | `SOCIAL_OPENAI_DOMAINS` | `reddit.com` | Comma-separated domains the web-search is filtered to. |
 | `SOCIAL_OPENAI_MODEL` | `gpt-4o` | Must be `gpt-4o` or higher — `gpt-4o-mini` does **not** support the `filters` parameter in `web_search`. |
 
-**Arctic Shift (Reddit off-IP resolver, used by `social_openai`)**
+**Reddit threads (used by `social_openai`)**
 
 | Var | Default | Purpose |
 |---|---|---|
-| `ARCTIC_SHIFT_ENABLED` | `true` | Set `false` to skip the archive call (Reddit results then fall back to the search snippet, or drop). |
-| `ARCTIC_SHIFT_BASE_URL` | `https://arctic-shift.photon-reddit.com/api` | Host-allowlisted to `*.photon-reddit.com`. |
-| `ARCTIC_SHIFT_FETCH_LIMIT` | `100` | Comments fetched per thread (API caps at 100). |
-| `ARCTIC_SHIFT_MAX_COMMENTS` | `30` | Comments rendered into `raw_content`. |
-| `ARCTIC_SHIFT_MAX_CHARS` | `6000` | Cap on a thread's rendered text. |
-| `ARCTIC_SHIFT_TIMEOUT` | `15` | Seconds. |
-| `ARCTIC_SHIFT_MIN_INTERVAL` | `0.6` | Min seconds between archive calls (polite to the volunteer API). |
+| `MONID_API_KEY` | *(needed for comments)* | Your Monid key, shared with `x_search`. Unset: Reddit comments are not read, and the server logs an error. |
+| `REDDIT_COMMENTS_ENABLED` | `true` | `false` makes no paid Reddit call. When it is not set, an old `ARCTIC_SHIFT_ENABLED` still counts, with its old rule: anything but `true`, `1`, `yes` or `on` means off. |
+| `REDDIT_MAX_COMMENTS` | `30` | Comments rendered into `raw_content`. |
+| `REDDIT_MAX_CHARS` | `6000` | Cap on a thread's rendered text, or on the search snippet used instead (at least 500). |
+| `REDDIT_TIMEOUT` | `45` | Seconds to wait for one source before moving on. |
+| `REDDIT_MAX_CALLS_PER_WINDOW` | `60` | Process-wide cap on paid calls per rolling window, separate from the one for X. `0` allows none. |
+| `REDDIT_WINDOW_SECONDS` | `300` | Length of that window. |
 
 **`x_search`**
 
@@ -264,12 +258,15 @@ links with no post text, which GPT Researcher then opens from your IP.
 | `X_SEARCH_QUERY_LANG` | *(empty)* | Optional `lang:` filter. |
 | `X_SEARCH_MAX_CHARS` | `4000` | Cap on a post's text, and on a quoted post's (at least 100). Author and engagement lines come on top. |
 
-A sub-query makes one paid call, or two when the first source fails or finds nothing. Each call carries
-a `maxCost` of $0.002. `x_search` is read-only: it can reach two fixed paths on `api.monid.ai` and two
-fixed search endpoints behind them, and it refuses redirects. Results are reused for ten minutes.
+A sub-query makes one paid call, or up to three when sources fail or find nothing. The first two sources carry
+a `maxCost` of $0.002. The third costs about seven times as much, is the most reliable, and carries $0.0035; it is
+asked only when the first two leave the search unanswered. `x_search` is read-only: it can reach two fixed paths on `api.monid.ai` and two
+fixed search endpoints behind them, and it refuses redirects. Results are reused for ten minutes, a failed search
+for one.
 
-**Both sources depend on Monid**, and in testing they often returned the same posts, so they may share an
-upstream. The second one covers a failed request, not an outage of the gateway.
+**All three sources depend on Monid.** The first two often returned the same posts in testing and failed together
+on 2026-12-30, so they may share an upstream; that is what the third is for. None of them covers an outage of the
+gateway.
 
 **X search is a sample.** No source returns every post, and a post can match without containing every
 word of the query. Don't read "no posts found" as "nobody posted".
@@ -293,6 +290,13 @@ ignore the current folder, so a library clone there cannot pass for the installe
 ```bash
 MONID_API_KEY=your-key /absolute/path/to/gptr-mcp-source/.venv/bin/python \
   -m gpt_researcher.retrievers.x_search.x_search "your query"
+```
+
+   And one Reddit thread (any public thread link will do). This makes a paid call:
+
+```bash
+MONID_API_KEY=your-key /absolute/path/to/gptr-mcp-source/.venv/bin/python \
+  -m gpt_researcher.retrievers.social_openai.reddit_resolver "https://www.reddit.com/r/Python/comments/1txuzkb/"
 ```
 
 **3. Live smoke** — restart Claude Code (or your harness), then call
@@ -319,6 +323,37 @@ call succeeds and the social results are just missing. If the folder is there bu
 the patch is not applied, the name passes that check and Tavily answers in its
 place, with no warning at all. **Always run check #1 above** after enabling, and
 remove `twitterapi` from `RETRIEVER` if you used the old add-on.
+
+---
+
+## Upgrading from v0.15.0
+
+The retrievers are copied into your GPT Researcher install, so updating this repo does not update them. Copy both
+packages again and restart the server. Copy **both**: `social_openai` now uses a file in `x_search`. The registry
+patch has not changed, so do not apply it again. This works for either install path:
+
+```bash
+COMPANION_DIR="/absolute/path/to/gigaxity-deep-research/companions/gptr-mcp"
+GPTR_MCP_SRC="/absolute/path/to/gptr-mcp-source"
+
+# The installed library: your editable clone, or the package inside the venv
+PKG="$("$GPTR_MCP_SRC/.venv/bin/python" -I -c 'import gpt_researcher,os;print(os.path.dirname(gpt_researcher.__file__))')"
+
+cp -r "$COMPANION_DIR/retrievers/social_openai" "$PKG/retrievers/"
+cp -r "$COMPANION_DIR/retrievers/x_search"      "$PKG/retrievers/"
+
+# Verify
+"$GPTR_MCP_SRC/.venv/bin/python" -I -c "from gpt_researcher.actions.retriever import get_retriever; from gpt_researcher.retrievers.social_openai.reddit_resolver import MonidBackend; assert get_retriever('social_openai') and get_retriever('x_search'); print('✓ updated')"
+```
+
+`ARCTIC_SHIFT_MAX_COMMENTS` and `ARCTIC_SHIFT_MAX_CHARS` are now `REDDIT_MAX_COMMENTS` and `REDDIT_MAX_CHARS`. The other
+`ARCTIC_SHIFT_*` variables are gone, except that `ARCTIC_SHIFT_ENABLED=false` still switches the reader off.
+
+`social_openai` no longer returns X links, even when `x.com` is among its domains: they came without post text, and
+GPT Researcher then opened them from your IP. `x_search` reads X.
+
+**If `MONID_API_KEY` is already set, Reddit threads now spend from that balance too.** To avoid that, set
+`REDDIT_COMMENTS_ENABLED=false`.
 
 ---
 
@@ -366,8 +401,8 @@ multi-page searches have no replacement.
 |---|---|---|
 | Social queries return generic web results, no Reddit/X | Retrievers didn't register → silent Tavily fallback | Run verify check #1; re-apply the patch in the **correct venv**. |
 | `social_openai` errors on `filters` | `SOCIAL_OPENAI_MODEL=gpt-4o-mini` | Use `gpt-4o` or higher — mini doesn't support `web_search` domain filters. |
-| No X results despite `x_search` in `RETRIEVER` | `MONID_API_KEY` unset or refused, no credit left, spend cap reached, or both sources down | `deep_research` returns no error; the reason is in the server log (`x_search:` lines). Verify check #2 tests the key and the sources, but it runs in its own process, so it cannot see the server's spend cap. |
-| Reddit results thin or missing | Arctic Shift unreachable / thread not archived | `social_openai` never scrapes Reddit; thin threads fall back to the search snippet or drop. Check `ARCTIC_SHIFT_ENABLED`. |
+| No X results despite `x_search` in `RETRIEVER` | `MONID_API_KEY` unset or refused, no credit left, spend cap reached, or every source down | `deep_research` returns no error; the reason is in the server log (`x_search:` lines). Verify check #2 tests the key and the sources, but it runs in its own process, so it cannot see the server's spend cap. |
+| Reddit results thin, missing or marked "search snippet" | `MONID_API_KEY` unset or refused, no credit left, spend cap reached, or both sources down | The reason is in the server log (`reddit` lines). Test the key and one thread with `python -m gpt_researcher.retrievers.social_openai.reddit_resolver <thread URL>`. |
 | Patch `git apply` fails | gpt-researcher not at v3.5.0, or upstream refactored the files | Check out `v3.5.0`, or apply the change manually. |
 
 ---
