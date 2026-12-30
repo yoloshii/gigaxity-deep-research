@@ -26,8 +26,8 @@ produces false failures: a larger per-read timeout can be a
 perfectly good configuration under a deployment's own operational ceiling.
 """
 
-import httpx
 import pytest
+from openai import Timeout
 
 from src.config import settings
 from src.llm_client import LLMClient
@@ -94,12 +94,13 @@ def test_endpoint_and_model_come_from_settings(monkeypatch):
 def test_timeout_is_per_operation_not_wall_clock(client):
     """Guards the misreading this module's docstring exists to prevent.
 
-    `httpx.Timeout` carries separate connect/read/write/pool values; none of them
+    `Timeout` carries separate connect/read/write/pool values; none of them
     is a total-call deadline. A test that treated `timeout.read` as one would be
     asserting something httpx does not provide.
     """
     t = client._client.timeout
-    assert isinstance(t, httpx.Timeout)
+    # The type the installed SDK accepts: httpx.Timeout up to openai 2, httpx2.Timeout from 3.
+    assert isinstance(t, Timeout)
     assert t.connect != t.read, (
         "connect and read are distinct operation timeouts; if these are ever "
         "equal by construction, re-read whether the value is being treated as a "
