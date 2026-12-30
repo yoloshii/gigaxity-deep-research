@@ -1,5 +1,19 @@
 # Release notes
 
+## v0.16.0 (2026-12-30)
+
+**Reddit research had stopped returning comments, and did not say so.** The opt-in `social_openai` retriever read threads from the Arctic Shift archive, which Reddit cut off in December 2026. Every thread then fell back to a search snippet or was dropped.
+
+- **Reddit threads are read live through [Monid](https://monid.ai)** with your own `MONID_API_KEY`, the key `x_search` already uses. Each thread gives its title, Reddit's comment count and up to about 25 comments with scores, for about $0.0005. A second source is asked when the first fails; it gives comments and scores only. A thread that cannot be read is named in the server log with the reason. `python -m gpt_researcher.retrievers.social_openai.reddit_resolver <thread URL>` checks a key.
+- **This spends money if you already have a Monid key.** Reddit reads have their own cap (`REDDIT_MAX_CALLS_PER_WINDOW`, 60 per five minutes). `REDDIT_COMMENTS_ENABLED=false` turns them off, and so does an old `ARCTIC_SHIFT_ENABLED` that was off. The other `ARCTIC_SHIFT_*` variables are gone.
+- **No key:** comments are not read. A thread comes back as its search snippet, marked as one, or is dropped, and the server logs an error.
+- **`x_search` has a third source.** The first two failed together on 2026-12-30. The third is the most reliable and costs about $0.003 a search, so it is asked only when the first two leave a search unanswered. "No posts" is now believed once two sources agree.
+- **No Monid lookup is paid for twice.** Results are shared for ten minutes, failures for one, and a failed status check no longer buys the same run again.
+- **`social_openai` drops X links.** They came without post text, so GPT Researcher opened them from your IP.
+- **`quick_search` with an aggregated summary** now sees the text of Reddit threads and X posts; it used to get empty entries.
+- **The comment header counts what is shown.** It used to claim up to 30 comments even when the length limit had cut most of them.
+- **To update,** copy both retriever packages into your GPT Researcher install again: [Upgrading from v0.15.0](companions/gptr-mcp/CUSTOM_RETRIEVERS.md#upgrading-from-v0150).
+
 ## v0.15.0 (2026-12-22)
 
 **`deep_research` had stopped searching X, and did not say so.** The opt-in `twitterapi` retriever called TwitterAPI.io, which closed on 2026-12-19. The retriever turned the HTTP 410 into an empty result.

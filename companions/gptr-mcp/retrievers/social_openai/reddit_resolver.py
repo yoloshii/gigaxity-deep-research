@@ -1,76 +1,57 @@
-"""Off-IP Reddit comment resolver for the social_openai retriever.
+"""Off-IP Reddit thread reader for the social_openai retriever.
 
-Reddit aggressively blocks scrapers (403) and rate-limits by source IP, so this
-resolver never contacts reddit.com directly. The gpt-researcher conductor, after
-the upstream f1e51ebe change, only treats a retriever result as pre-fetched content
-(and therefore does NOT scrape it) when the result carries `raw_content` longer
-than 100 chars. So this module fetches a Reddit thread's comments from the
-**Arctic Shift archive API** (`arctic-shift.photon-reddit.com`, NOT reddit.com)
-and the retriever sets that text as `raw_content` — the conductor uses it
-directly and never scrapes reddit.com.
+Reddit blocks scrapers and rate-limits by source IP, so this module never contacts
+reddit.com. It reads a thread's comments through Monid (https://monid.ai), a
+pay-per-call gateway, with your own MONID_API_KEY. The gpt-researcher conductor
+treats a retriever result as already fetched, and does NOT scrape its link, only when
+it carries `raw_content` longer than 100 chars, so the text is returned that way.
 
-Load-bearing invariants (validated via design review):
-  * NEVER construct or request a reddit.com URL. We READ a reddit permalink only
-    to extract the post id, then request Arctic Shift. Outgoing requests are
-    host-allowlisted to *.photon-reddit.com and refuse redirects.
+(Until v0.16.0 it read the Arctic Shift archive, which Reddit cut off in December 2026.)
+
+Load-bearing invariants:
+  * NEVER request a reddit.com URL. A permalink is read only for its post id; every
+    request goes to api.monid.ai (see ../x_search/monid.py) and refuses redirects.
   * `>100-or-drop`: a recognized reddit URL must leave the retriever with
-    `raw_content` > 100 chars, or be dropped from results — never handed back as
-    a bare scrapeable href. This holds even when ARCTIC_SHIFT_ENABLED is false
-    (the API call is skipped, but snippet-fallback-or-drop still applies).
-  * Backend-pluggable: `RedditCommentResolver` runs an ordered list of backends;
-    v1 ships `ArcticShiftBackend`. A future Apify-actor backend (also off-IP) can
-    be appended before the snippet fallback without touching the retriever seam.
+    `raw_content` > 100 chars, or be dropped from results; it is never handed back as
+    a bare scrapeable href. This also holds with no key and when the reader is off:
+    the search snippet is used if it is long enough, and says that it is a snippet.
+  * Every thread that could not be read is logged with its reason.
 
-Stdlib only — no new pip dependency (minimal venv constraint).
+Check your key: python -m gpt_researcher.retrievers.social_openai.reddit_resolver <reddit thread URL>
+
+Stdlib only; no new pip dependency.
 """
 
-import json
 import logging
 import os
 import re
+import sys
 import threading
-import time
-import urllib.error
 import urllib.parse
-import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Protocol
+
+from ..x_search.monid import NoAnswer, PaidOnce, SourceError, SpendCap, api_key, as_dict, env_int, rows, run
 
 logger = logging.getLogger(__name__)
 
 # --- Configuration (env, all optional with safe defaults) -------------------
 
-def _env_bool(name: str, default: bool) -> bool:
-    v = os.getenv(name)
-    if v is None:
-        return default
-    return v.strip().lower() in ("1", "true", "yes", "on")
+def _enabled() -> bool:
+    new, old = os.getenv("REDDIT_COMMENTS_ENABLED"), os.getenv("ARCTIC_SHIFT_ENABLED")
+    if new is None and old is not None:
+        # The switch this one replaced. Whoever had it off, by any value it took for "off", is not charged now.
+        return old.strip().lower() in ("1", "true", "yes", "on")
+    return (new or "true").strip().lower() not in ("0", "false", "no", "off")
 
 
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int(os.getenv(name, str(default)))
-    except (TypeError, ValueError):
-        return default
-
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float(os.getenv(name, str(default)))
-    except (TypeError, ValueError):
-        return default
-
-
-ARCTIC_SHIFT_ENABLED = _env_bool("ARCTIC_SHIFT_ENABLED", True)
-ARCTIC_SHIFT_BASE_URL = os.getenv(
-    "ARCTIC_SHIFT_BASE_URL", "https://arctic-shift.photon-reddit.com/api"
-).rstrip("/")
-ARCTIC_SHIFT_FETCH_LIMIT = _env_int("ARCTIC_SHIFT_FETCH_LIMIT", 100)
-ARCTIC_SHIFT_MAX_COMMENTS = _env_int("ARCTIC_SHIFT_MAX_COMMENTS", 30)
-ARCTIC_SHIFT_MAX_CHARS = _env_int("ARCTIC_SHIFT_MAX_CHARS", 6000)
-ARCTIC_SHIFT_TIMEOUT = _env_float("ARCTIC_SHIFT_TIMEOUT", 15.0)
-ARCTIC_SHIFT_MIN_INTERVAL = _env_float("ARCTIC_SHIFT_MIN_INTERVAL", 0.6)
-
-_USER_AGENT = "gpt-researcher social_openai reddit_resolver (read-only research)"
+ENABLED = _enabled()
+MAX_COMMENTS = env_int("REDDIT_MAX_COMMENTS", 30)
+MAX_CHARS = env_int("REDDIT_MAX_CHARS", 6000, least=500)
+TIMEOUT = env_int("REDDIT_TIMEOUT", 45)
+MAX_CALLS_PER_WINDOW = env_int("REDDIT_MAX_CALLS_PER_WINDOW", 60, least=0)
+WINDOW_SECONDS = env_int("REDDIT_WINDOW_SECONDS", 300)
+PARALLEL = 4
 _MIN_RAW_CONTENT = 100  # conductor's prefetch threshold (must be EXCEEDED)
 
 # --- URL parsing -------------------------------------------------------------
@@ -83,7 +64,7 @@ _ID_OK_RE = re.compile(r"^[a-z0-9]+$", re.IGNORECASE)
 
 def _host_of(url: str) -> str:
     try:
-        return (urllib.parse.urlsplit(url).hostname or "").lower()
+        return (urllib.parse.urlsplit(url.strip()).hostname or "").rstrip(".").lower()
     except ValueError:
         return ""
 
@@ -105,6 +86,11 @@ def is_reddit_url(url: str) -> bool:
     )
 
 
+def is_x_url(url: str) -> bool:
+    host = _host_of(url)
+    return any(host == d or host.endswith("." + d) for d in ("x.com", "twitter.com", "t.co"))
+
+
 def parse_post_id(url: str) -> Optional[str]:
     """Extract the base36 post id from a Reddit thread permalink, else None.
 
@@ -123,150 +109,94 @@ def parse_post_id(url: str) -> Optional[str]:
 
     m = _POST_ID_RE.search(path)
     if m:
-        pid = m.group(1)
+        pid = m.group(1).lower()
         return pid if _ID_OK_RE.match(pid) else None
 
     # redd.it/<id> short link — id is the whole path
     if _host_of(url) in ("redd.it",) or _host_of(url).endswith(".redd.it"):
         m = _SHORTLINK_RE.match(path)
         if m:
-            pid = m.group(1)
+            pid = m.group(1).lower()
             return pid if _ID_OK_RE.match(pid) else None
     return None
 
 
-# --- Safe HTTP (Arctic Shift only) ------------------------------------------
-
-class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
-    """Refuse ALL 3xx redirects so a response cannot bounce us to reddit.com."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
-        raise urllib.error.HTTPError(
-            req.full_url, code, f"redirect refused -> {newurl}", headers, fp
-        )
-
-
-_OPENER = urllib.request.build_opener(_RefuseRedirect())
-
-
-def _host_allowed(host: str) -> bool:
-    return (
-        host == "arctic-shift.photon-reddit.com"
-        or host == "photon-reddit.com"
-        or host.endswith(".photon-reddit.com")
-    )
-
-
-def _http_get_json(url: str, timeout: float) -> Any:
-    """GET JSON from an allowlisted https Arctic Shift URL. Raises on anything
-    suspicious (wrong scheme/host) so a bug can never leak a request elsewhere."""
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https":
-        raise ValueError(f"refusing non-https url: {parts.scheme!r}")
-    host = (parts.hostname or "").lower()
-    if not _host_allowed(host):
-        raise ValueError(f"host not allowlisted (Arctic Shift only): {host!r}")
-
-    req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT, "Accept": "application/json"})
-    with _OPENER.open(req, timeout=timeout) as resp:
-        raw = resp.read()
-    return json.loads(raw.decode("utf-8", errors="replace"))
-
-
-# --- Backend protocol + Arctic Shift implementation -------------------------
+# --- Backend -----------------------------------------------------------------
 
 class CommentBackend(Protocol):
     name: str
 
     def fetch_comments(self, post_id: str) -> List[Dict[str, Any]]:
-        """Return a list of comment dicts ({body, author, score, ...}) or []."""
+        """Return a list of comment dicts ({id, body, author, score}) or []."""
         ...
 
 
-class ArcticShiftBackend:
-    """Fetch a thread's flat comment list from the Arctic Shift archive API.
+_cap = SpendCap(lambda: MAX_CALLS_PER_WINDOW, lambda: WINDOW_SECONDS)
 
-    Off-IP (archive host, not reddit.com). Caches the RAW comment list per post
-    id (not the formatted text — formatting is done per-result with that result's
-    own title/body). A process-wide lock serializes calls + enforces a min
-    interval (polite to the volunteer API) and dedups concurrent in-flight calls.
+
+def _anyapi(key: str, link: str) -> List[Dict[str, Any]]:
+    """The first page: about 25 comments, which is what MAX_CHARS holds, plus the post's title and comment count."""
+    data = as_dict(run(key, _cap, "anyapi", "/reddit.post_comments", {"url": link, "route": "albatross"}, 0.001, TIMEOUT).get("data"))
+    found = [{"id": r.get("id"), "author": r.get("author"), "score": r.get("score"), "body": r.get("body")}
+             for r in rows(data.get("comments"))]
+    post = as_dict(data.get("post"))
+    if isinstance(post.get("title"), str):
+        found = [{**c, "thread_title": post["title"], "thread_total": post.get("numComments")} for c in found]
+    return found
+
+
+def _crawl4ai(key: str, link: str) -> List[Dict[str, Any]]:
+    out = run(key, _cap, "crawl4ai", "/reddit/post-comments", {"url": link, "limit": 100, "sort": "top"}, 0.001, TIMEOUT)
+    return [{"id": r.get("id"), "author": r.get("author"), "score": r.get("score"), "body": r.get("text")}
+            for r in rows(out.get("rows"))]
+
+
+SOURCES = (("anyapi", _anyapi), ("crawl4ai", _crawl4ai))
+
+
+_BAD_BODIES = {"", "[deleted]", "[removed]", "[deleted by user]"}
+
+
+def _usable(comments: List[Any]) -> List[Dict[str, Any]]:
+    """Comments with words in them. A body that is not text is a broken row, not somebody's opinion."""
+    return [c for c in comments if isinstance(c.get("body"), str) and " ".join(c["body"].split()).lower() not in _BAD_BODIES]
+
+
+class MonidBackend:
+    """A thread's comments, best first, from the first source that has any. Raises NoAnswer when none has.
+
+    Different threads are read side by side; the same one is paid for once (see PaidOnce).
     """
 
-    name = "arctic_shift"
+    name = "monid"
 
-    def __init__(
-        self,
-        base_url: str = ARCTIC_SHIFT_BASE_URL,
-        fetch_limit: int = ARCTIC_SHIFT_FETCH_LIMIT,
-        timeout: float = ARCTIC_SHIFT_TIMEOUT,
-        min_interval: float = ARCTIC_SHIFT_MIN_INTERVAL,
-    ) -> None:
-        # Validate the configured host up front — refuse a reddit.com base url.
-        host = _host_of(base_url)
-        if not _host_allowed(host):
-            raise ValueError(
-                f"ARCTIC_SHIFT_BASE_URL host not allowlisted: {host!r} "
-                "(must be *.photon-reddit.com)"
-            )
-        self.base_url = base_url.rstrip("/")
-        self.fetch_limit = max(1, min(100, fetch_limit))  # API caps at 100
-        self.timeout = timeout
-        self.min_interval = max(0.0, min_interval)
-        self._lock = threading.Lock()
-        self._next_allowed = 0.0
-        # post_id -> List[dict] (success) or None (tried & failed this run)
-        self._cache: Dict[str, Optional[List[Dict[str, Any]]]] = {}
+    def __init__(self) -> None:
+        self._threads = PaidOnce()
 
     def fetch_comments(self, post_id: str) -> List[Dict[str, Any]]:
         if not post_id or not _ID_OK_RE.match(post_id):
             return []
-        # Hold the lock across cache-check + throttle + fetch + cache-write:
-        # this serializes calls (polite, single-flight) and dedups concurrent
-        # to_thread callers for the same post id.
-        with self._lock:
-            if post_id in self._cache:
-                cached = self._cache[post_id]
-                return list(cached) if cached else []
+        post_id = post_id.lower()
+        key = api_key("its comments are not read")
+        return list(self._threads.get(post_id, lambda: self._read(key, post_id)))
 
-            now = time.monotonic()
-            if now < self._next_allowed:
-                time.sleep(self._next_allowed - now)
-
-            comments = self._do_fetch(post_id)
-            self._next_allowed = time.monotonic() + self.min_interval
-            self._cache[post_id] = comments  # may be None -> negative-cache
-            return list(comments) if comments else []
-
-    def _do_fetch(self, post_id: str) -> Optional[List[Dict[str, Any]]]:
-        url = (
-            f"{self.base_url}/comments/search"
-            f"?link_id=t3_{urllib.parse.quote(post_id)}&limit={self.fetch_limit}"
-        )
-        for attempt in range(2):  # 1 retry on 429/5xx
+    def _read(self, key: str, post_id: str) -> List[Dict[str, Any]]:
+        link = f"https://www.reddit.com/comments/{post_id}/"       # an argument for the gateway, never opened here
+        problems = []
+        for name, source in SOURCES:
             try:
-                payload = _http_get_json(url, self.timeout)
-            except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503, 504) and attempt == 0:
-                    time.sleep(1.0 + attempt)
-                    continue
-                logger.warning("ArcticShift HTTP %s for t3_%s", e.code, post_id)
-                return None
-            except (urllib.error.URLError, ValueError, OSError, json.JSONDecodeError) as e:
-                logger.warning("ArcticShift fetch failed for t3_%s: %s", post_id, e)
-                return None
-
-            data = payload.get("data") if isinstance(payload, dict) else payload
-            if not isinstance(data, list):
-                logger.warning("ArcticShift unexpected shape for t3_%s", post_id)
-                return None
-            return [c for c in data if isinstance(c, dict)]
-        return None
+                found = _usable(source(key, link))
+                if found:
+                    return found
+                problem = f"{name}: no readable comments"
+            except SourceError as e:
+                problem = f"{name}: {e}"
+            logger.warning("reddit thread %s: %s", post_id, problem)      # said even when the backup then answers
+            problems.append(problem)
+        raise NoAnswer("; ".join(problems))
 
 
 # --- Formatting --------------------------------------------------------------
-
-_BAD_BODIES = {"", "[deleted]", "[removed]", "[deleted by user]"}
-
 
 def _snippet_block(title: str, body: str, note: str) -> str:
     title = (title or "").strip()
@@ -276,60 +206,46 @@ def _snippet_block(title: str, body: str, note: str) -> str:
         parts.append(title)
     if body:
         parts.append(body)
-    return "\n".join(parts).strip()
+    return "\n".join(parts).strip()[:MAX_CHARS]
 
 
 def format_comments(
     comments: List[Dict[str, Any]],
     title: str = "",
     body: str = "",
-    max_comments: int = ARCTIC_SHIFT_MAX_COMMENTS,
-    max_chars: int = ARCTIC_SHIFT_MAX_CHARS,
+    max_comments: Optional[int] = None,
+    max_chars: Optional[int] = None,
 ) -> str:
-    """Render a thread's comments as a readable block, prefixed with the OpenAI
-    title/snippet (OP context). Preserves Arctic Shift's returned order; uses
-    `score` only as a secondary tiebreaker when scores are present (scores lag
-    ~36h on fresh threads, so order is the primary signal)."""
-    usable = []
-    seen = set()
-    for c in comments:
-        text = (c.get("body") or "").strip()
-        if text.lower() in _BAD_BODIES or not text:
-            continue
+    """A thread's comments as a readable block, after the search title/snippet. Keeps the source's order, which is
+    Reddit's own. The header counts the comments that are really in the block."""
+    max_comments, max_chars = max_comments or MAX_COMMENTS, max_chars or MAX_CHARS
+    usable, seen = [], set()
+    for c in _usable(comments):
+        text = " ".join(c["body"].split())
         # Dedup by comment id when present, else by normalized body text.
-        key = c.get("id") or " ".join(text.lower().split())
-        if key in seen:
-            continue
-        seen.add(key)
-        usable.append(c)
+        key = c.get("id") or text.lower()
+        if key not in seen:
+            seen.add(key)
+            usable.append((c, text))
 
-    # Preserve Arctic Shift's returned API order (the design's PRIMARY signal).
-    # Scores lag ~36h on fresh threads, so we do NOT reorder by score — score is
-    # shown as metadata only.
-
-    header_parts = []
-    if (title or "").strip():
-        header_parts.append((title or "").strip())
-    if (body or "").strip():
-        header_parts.append((body or "").strip())
-    header = ("\n".join(header_parts)).strip()
-
-    lines: List[str] = []
-    if header:
-        lines.append(header)
-        lines.append("")
-    lines.append(f"Top comments ({min(len(usable), max_comments)} of {len(usable)}):")
-    for c in usable[:max_comments]:
-        author = c.get("author") or "?"
+    if not usable:
+        return ""
+    first = usable[0][0]
+    title = first.get("thread_title") or (title or "").strip()
+    header = "\n".join(p for p in (title, (body or "").strip()) if p)[:max_chars // 2]
+    total = first.get("thread_total")
+    of = f"{total} in the thread" if isinstance(total, int) and total >= len(usable) else f"{len(usable)} read"
+    shown: List[str] = []
+    room = max_chars - len(header) - 60
+    for c, text in usable[:max_comments]:
         score = c.get("score")
-        sval = f" (score={score})" if isinstance(score, (int, float)) else ""
-        body_txt = " ".join((c.get("body") or "").split())
-        lines.append(f"- u/{author}{sval}: {body_txt}")
-
-    out = "\n".join(lines).strip()
-    if len(out) > max_chars:
-        out = out[:max_chars].rstrip() + " …"
-    return out
+        line = f"- u/{c.get('author') or '?'}" + (f" (score={score})" if isinstance(score, (int, float)) else "") + f": {text}"
+        if shown and len(line) > room:
+            break
+        shown.append(line if len(line) <= room else line[:room].rstrip() + " …")
+        room -= len(line) + 1
+    lines = [header, ""] if header else []
+    return "\n".join(lines + [f"Top comments ({len(shown)} of {of}):"] + shown).strip()
 
 
 # --- Resolver ----------------------------------------------------------------
@@ -342,42 +258,59 @@ class RedditCommentResolver:
     def __init__(self, backends: Optional[List[CommentBackend]] = None) -> None:
         if backends is not None:
             self.backends = backends
-        elif ARCTIC_SHIFT_ENABLED:
-            try:
-                self.backends = [ArcticShiftBackend()]
-            except ValueError as e:
-                logger.error("ArcticShiftBackend disabled (bad config): %s", e)
-                self.backends = []
         else:
-            self.backends = []
+            self.backends = [MonidBackend()] if ENABLED else []
 
     def is_reddit_url(self, url: str) -> bool:
         return is_reddit_url(url)
 
-    def resolve(self, url: str, title: str = "", body: str = "") -> Optional[str]:
+    def prefetch(self, urls: List[str]) -> Dict[Any, Any]:
+        """Read several threads side by side, so that resolving them one by one is instant. {(backend, post id): comments
+        or what went wrong}, for `resolve`: the cache alone may have forgotten a failure by the time the slowest is done."""
+        ids = list(dict.fromkeys(filter(None, map(parse_post_id, urls))))
+        if len(ids) < 2 or not self.backends:
+            return {}
+        with ThreadPoolExecutor(PARALLEL) as pool:
+            return dict(zip([(0, i) for i in ids], pool.map(lambda i: self._outcome(self.backends[0], i), ids)))
+
+    @staticmethod
+    def _outcome(backend: CommentBackend, post_id: str) -> Any:
+        try:
+            return backend.fetch_comments(post_id)
+        except Exception as e:
+            return e
+
+    def resolve(self, url: str, title: str = "", body: str = "", read: Optional[Dict[Any, Any]] = None) -> Optional[str]:
         """Returns comment text (or honest snippet fallback) > 100 chars, else None.
 
         Guarantees the caller never gets a scrapeable reddit href back: either a
         substantial block is returned, or None (→ caller drops the result).
+        `read` holds what came of threads read earlier for the same list; it is added to.
         """
         if not is_reddit_url(url):
             return None  # caller only routes reddit URLs here
 
         post_id = parse_post_id(url)
         if post_id:
-            for backend in self.backends:
-                try:
-                    comments = backend.fetch_comments(post_id)
-                except Exception as e:  # backend must never break the retriever
+            read = {} if read is None else read
+            for n, backend in enumerate(self.backends):
+                if (n, post_id) not in read:
+                    read[n, post_id] = self._outcome(backend, post_id)
+                comments = read[n, post_id]
+                if isinstance(comments, NoAnswer):      # no key, no credit, spend cap: the text is written to be shown
+                    logger.error("reddit thread %s was not read: %s", post_id, comments)
+                    comments = []
+                elif isinstance(comments, Exception):   # backend must never break the retriever
                     logger.warning("backend %s failed for t3_%s: %s",
-                                   getattr(backend, "name", "?"), post_id, e)
+                                   getattr(backend, "name", "?"), post_id, type(comments).__name__)
                     comments = []
                 if comments:
                     text = format_comments(comments, title=title, body=body)
                     if len(text) > _MIN_RAW_CONTENT:
                         return text
+                    logger.warning("reddit thread %s: its comments are too short to use", post_id)
             # thread known but no comments fetched -> snippet fallback
-            fb = _snippet_block(title, body, "archive comments unavailable; search snippet")
+            fb = _snippet_block(title, body, "comments could not be read; search snippet")
             return fb if len(fb) > _MIN_RAW_CONTENT else None
 
         # Non-thread reddit URL (subreddit/user/search) -> snippet only, never scrape
@@ -386,8 +319,8 @@ class RedditCommentResolver:
 
 
 # --- Process-wide singleton --------------------------------------------------
-# The conductor builds a fresh retriever instance per sub-query, so the throttle
-# + cache must live on a shared singleton (not per-instance) to be process-wide.
+# The conductor builds a fresh retriever instance per sub-query, so the cache must
+# live on a shared singleton (not per-instance) to be process-wide.
 
 _DEFAULT_RESOLVER: Optional["RedditCommentResolver"] = None
 _DEFAULT_RESOLVER_LOCK = threading.Lock()
@@ -400,3 +333,25 @@ def get_default_resolver() -> "RedditCommentResolver":
             if _DEFAULT_RESOLVER is None:
                 _DEFAULT_RESOLVER = RedditCommentResolver()
     return _DEFAULT_RESOLVER
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    post_id = parse_post_id(sys.argv[1]) if len(sys.argv) == 2 else None
+    if not post_id:
+        print("usage: MONID_API_KEY=... python -m gpt_researcher.retrievers.social_openai.reddit_resolver <reddit thread URL>")
+        return 2
+    if not ENABLED:
+        print("FAILED: the reader is switched off (REDDIT_COMMENTS_ENABLED or ARCTIC_SHIFT_ENABLED is false)")
+        return 1
+    try:
+        comments = MonidBackend().fetch_comments(post_id)
+    except NoAnswer as e:
+        print(f"FAILED: {e}")
+        return 1
+    print(format_comments(comments, max_comments=3))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

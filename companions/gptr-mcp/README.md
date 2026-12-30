@@ -11,7 +11,7 @@ Web search and documentation lookup miss two patterns that AI agents need:
 1. **Lived-experience knowledge** — "What does it actually feel like to switch from X to Y?" "What unexpected gotchas hit people who deployed this?" Answers live on Reddit, X, and YouTube comments, not in docs.
 2. **Recency tied to community sentiment** — "Are people happy with the new release?" "What's the consensus on this design choice?" Search engines surface news; the actual sentiment lives on social platforms.
 
-The `social_openai` and `x_search` retrievers surface this kind of content — Reddit comments (fetched off-IP via the Arctic Shift archive), YouTube, and native X/Twitter search. They're a **first-party opt-in add-on shipped in this companion** (not part of a vanilla GPT Researcher install); enable them once via **[CUSTOM_RETRIEVERS.md](CUSTOM_RETRIEVERS.md)**. Paired with the rest of the stack you cover docs (Context7) + code (Exa) + general web (Jina) + real-people-experiences (gptr-mcp).
+The `social_openai` and `x_search` retrievers surface this kind of content — Reddit comments (read off-IP through Monid, with your own key), YouTube, and native X/Twitter search. They're a **first-party opt-in add-on shipped in this companion** (not part of a vanilla GPT Researcher install); enable them once via **[CUSTOM_RETRIEVERS.md](CUSTOM_RETRIEVERS.md)**. Paired with the rest of the stack you cover docs (Context7) + code (Exa) + general web (Jina) + real-people-experiences (gptr-mcp).
 
 ## Install
 
@@ -108,7 +108,7 @@ Once enabled, switch the `gptr-mcp` `env` block to the social-first config:
   }
 ```
 
-- X is handled by the native `x_search` retriever, so `x.com` is dropped from `SOCIAL_OPENAI_DOMAINS`. No Monid key? Drop `x_search`; X is then not covered. Don't add `x.com` to `SOCIAL_OPENAI_DOMAINS` instead: that returns bare links with no post text.
+- X is handled by the native `x_search` retriever, so `x.com` is dropped from `SOCIAL_OPENAI_DOMAINS`. No Monid key? Drop `x_search`; X is then not covered, and Reddit comments are not read. Adding `x.com` to `SOCIAL_OPENAI_DOMAINS` does not help: those links come without post text and are dropped.
 - Upgrading from the old `twitterapi` retriever? TwitterAPI.io closed on 2026-12-19. See [Upgrading](CUSTOM_RETRIEVERS.md#upgrading-from-twitterapi).
 - ⚠️ Pointing `RETRIEVER` at `social_openai`/`x_search` **without** enabling them makes GPT Researcher silently fall back to Tavily — no error, no social results. Run the verify step in CUSTOM_RETRIEVERS.md after enabling.
 
@@ -129,7 +129,7 @@ LinkedIn-specific queries don't route here (gptr-mcp's social retriever doesn't 
 
 ## Cost notes
 
-`SOCIAL_OPENAI_MODEL=gpt-4o` and `SMART_LLM=openai:gpt-4o` mean every `quick_search` and `deep_research` call hits OpenAI's GPT-4o. Cost varies with research depth; expect $0.05–$0.50 per `deep_research` call. For cheaper operation, swap to `gpt-4o-mini` everywhere.
+`SOCIAL_OPENAI_MODEL=gpt-4o` and `SMART_LLM=openai:gpt-4o` mean every `quick_search` and `deep_research` call hits OpenAI's GPT-4o. Cost varies with research depth; expect $0.05–$0.50 per `deep_research` call. For cheaper operation, set `SMART_LLM` to `openai:gpt-4o-mini`. Leave `SOCIAL_OPENAI_MODEL` on `gpt-4o` or higher: the mini model has no domain filter, and the social search fails without it.
 
 ## License
 

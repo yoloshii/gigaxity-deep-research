@@ -10,9 +10,31 @@ import os
 import logging
 from typing import List, Dict, Any, Optional
 
-from .reddit_resolver import get_default_resolver
+from ..x_search.monid import Fetched
+from .reddit_resolver import get_default_resolver, is_x_url, parse_post_id
 
 logger = logging.getLogger(__name__)
+
+
+def _richer(one: Optional[str], other: Optional[str]) -> str:
+    """The text that says more. A thread that cannot be read lives on its title and snippet."""
+    return max((one or "").strip(), (other or "").strip(), key=len)
+
+
+def _one_per_thread(candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A thread and a comment in it are two links with one text. The first keeps its place and takes what the others add."""
+    kept: List[Dict[str, Any]] = []
+    threads: Dict[str, Dict[str, Any]] = {}
+    for c in candidates:
+        post_id = parse_post_id(c.get("href") or c.get("url") or "")
+        if post_id in threads:
+            for k in ("title", "body"):
+                threads[post_id][k] = _richer(threads[post_id].get(k), c.get(k))
+            continue
+        kept.append(dict(c))
+        if post_id:
+            threads[post_id] = kept[-1]
+    return kept
 
 
 class SocialOpenAIRetriever:
@@ -53,14 +75,18 @@ class SocialOpenAIRetriever:
     ) -> List[Dict[str, Any]]:
         """Select up to ``max_results`` results, routing Reddit URLs off-IP.
 
-        Reddit URLs are resolved to comment text via the Arctic Shift archive and
+        Reddit URLs are resolved to comment text through Monid (your own key) and
         carried as ``raw_content`` so the conductor uses them directly and never
         scrapes reddit.com. A Reddit URL that cannot produce >100 chars of content
         is DROPPED — never returned as a bare scrapeable href (this safety holds
-        even on resolver error or when Arctic Shift is disabled). Non-Reddit
+        even on resolver error, with no key, or with the reader switched off). X links
+        are dropped too: they come without post text here, and `x_search` reads X. Other
         results pass through unchanged. To keep the result count stable when
         Reddit results are dropped, scan further candidates up to a hard cap.
         """
+        if max_results < 1:
+            return []
+        candidates = _one_per_thread([c for c in candidates if not is_x_url(c.get("href") or c.get("url") or "")])
         try:
             resolver = get_default_resolver()
         except Exception as e:  # never let resolver setup break the retriever
@@ -75,7 +101,13 @@ class SocialOpenAIRetriever:
             )
 
         selected: List[Dict[str, Any]] = []
-        cap = max(max_results * 3, max_results + 12)  # bound archive calls
+        cap = max(max_results * 3, max_results + 12)  # bound the paid reads
+        read: Dict[Any, Any] = {}                     # what came of each thread, for as long as this selection takes
+        if resolver is not None:
+            try:
+                read = resolver.prefetch([i.get("href") or i.get("url") or "" for i in candidates[:max_results]])
+            except Exception as e:
+                logger.warning("reddit prefetch failed: %s", type(e).__name__)
         for idx, item in enumerate(candidates):
             if len(selected) >= max_results or idx >= cap:
                 break
@@ -97,15 +129,13 @@ class SocialOpenAIRetriever:
             if resolver is not None:
                 try:
                     rc = resolver.resolve(
-                        href, item.get("title", ""), item.get("body", "")
+                        href, item.get("title", ""), item.get("body", ""), read
                     )
                 except Exception as e:
                     logger.warning("reddit enrichment error for %s: %s", href, e)
                     rc = None
             if rc and len(rc) > 100:
-                enriched = dict(item)
-                enriched["raw_content"] = rc
-                selected.append(enriched)
+                selected.append(Fetched(item, href=href, raw_content=rc))
             # else: drop the reddit result (safety invariant: never scrape reddit)
         return selected
 
@@ -116,6 +146,8 @@ class SocialOpenAIRetriever:
         (matching GPT-Researcher retriever contract).
         On error, returns empty list for graceful degradation.
         """
+        if max_results is not None and max_results < 1:
+            return []
         try:
             from openai import OpenAI
 
@@ -139,43 +171,24 @@ class SocialOpenAIRetriever:
                 ),
             )
 
-            search_response = []
-            seen_urls = set()
+            # A link can come up twice, first bare and later with a title: keep what each mention adds.
+            found: Dict[str, Dict[str, Any]] = {}
+
+            def add(source, body="") -> None:
+                url = getattr(source, "url", "")
+                if url:
+                    item = found.setdefault(url, {"href": url, "body": "", "title": ""})
+                    item["title"] = _richer(item["title"], getattr(source, "title", ""))
+                    item["body"] = _richer(item["body"], body)
 
             for item in response.output:
-                # Extract from web_search_call action sources
-                if hasattr(item, "action") and hasattr(item.action, "sources"):
-                    for source in item.action.sources:
-                        url = getattr(source, "url", "")
-                        if url and url not in seen_urls:
-                            seen_urls.add(url)
-                            search_response.append(
-                                {
-                                    "href": url,
-                                    "body": getattr(
-                                        source,
-                                        "snippet",
-                                        getattr(source, "text", ""),
-                                    ),
-                                    "title": getattr(source, "title", ""),
-                                }
-                            )
-
-                # Extract from message content annotations (URL citations)
-                if hasattr(item, "content") and isinstance(item.content, list):
-                    for block in item.content:
-                        if hasattr(block, "annotations"):
-                            for ann in block.annotations:
-                                url = getattr(ann, "url", "")
-                                if url and url not in seen_urls:
-                                    seen_urls.add(url)
-                                    search_response.append(
-                                        {
-                                            "href": url,
-                                            "body": getattr(ann, "title", ""),
-                                            "title": getattr(ann, "title", ""),
-                                        }
-                                    )
+                for source in getattr(getattr(item, "action", None), "sources", None) or []:
+                    add(source, getattr(source, "snippet", None) or getattr(source, "text", None))
+                content = getattr(item, "content", None)
+                for block in content if isinstance(content, list) else []:
+                    for ann in getattr(block, "annotations", None) or []:
+                        add(ann)
+            search_response = list(found.values())
 
             if not search_response:
                 logger.warning(
