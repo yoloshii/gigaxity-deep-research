@@ -50,7 +50,7 @@ so threads are now read live through Monid with **your own key**, the same key `
 - **No key, no credit, or both sources down:** the thread falls back to what the search returned for it, marked as
   a search snippet, or is dropped. OpenAI's search often returns a bare link, so without a key expect most threads to
   be dropped. The server log says why (`reddit` lines). reddit.com is never opened.
-- **Nothing is bought twice.** A thread is reused for ten minutes, and a failed one is not tried again for one.
+- **A thread is reused for ten minutes,** and a failed one is not tried again for one. A read that timed out may still be charged.
 - **Turn it off** with `REDDIT_COMMENTS_ENABLED=false`. An old `ARCTIC_SHIFT_ENABLED=false` still counts.
 - **Use your own backend:** `RedditCommentResolver` takes an ordered list of backends, so a self-hosted one can
   replace Monid without touching the retriever.
