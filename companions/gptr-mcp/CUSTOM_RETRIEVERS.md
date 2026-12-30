@@ -62,14 +62,10 @@ so threads are now read live through Monid with **your own key**, the same key `
 1. **The companion is installed.** You've run `./install.sh` and have a
    `gptr-mcp-source/` directory with a `.venv`. If not, do that first
    ([README.md](README.md#install)).
-2. **GPT Researcher at the git tag v3.5.0.** These retrievers rely on the conductor's
-   `raw_content > 100` pre-fetch semantics introduced upstream in commit
-   `f1e51ebe`, first released in **v3.5.0**. On older versions the
-   "never scrape the social URL" behaviour is not validated.
-   Both paths below install that tag. PyPI numbers its releases differently, and
-   the registry patch does not apply to the PyPI packages (0.14.7 to 0.17.0 tested).
-   **This replaces the newer release that `install.sh` pulls in** (0.17.0 in
-   December 2026) with code from May 2026.
+2. **GPT Researcher at the git tag v3.9.1**, and Python 3.12 or newer. The registry
+   patch is made for that tag, and both paths below install it. **This replaces the
+   release that `install.sh` pulls in from PyPI** (0.17.0 in December 2026, which is older;
+   v3.9.1 calls itself 0.18.1).
 3. **API keys** for whatever you turn on:
    - `OPENAI_API_KEY` — required by `social_openai` (and by GPT Researcher's LLM).
    - `MONID_API_KEY` — required by `x_search`, and by `social_openai` for Reddit
@@ -96,7 +92,7 @@ GPTR_MCP_SRC="/absolute/path/to/gptr-mcp-source"   # where install.sh cloned the
 # 1. Clone the GPT Researcher library at the pinned tag (sibling of gptr-mcp-source)
 git clone https://github.com/assafelovic/gpt-researcher.git ../../../gpt-researcher-source
 cd ../../../gpt-researcher-source
-git checkout v3.5.0
+git checkout v3.9.1
 
 # 2. Drop in the two first-party retriever packages
 cp -r "$COMPANION_DIR/retrievers/social_openai" gpt_researcher/retrievers/
@@ -106,9 +102,8 @@ cp -r "$COMPANION_DIR/retrievers/x_search"      gpt_researcher/retrievers/
 git apply "$COMPANION_DIR/retrievers/social-retrievers.patch"
 git diff --stat        # optional: confirm the 3 files changed
 
-# 4. Install the patched library into the companion venv (overrides the pip-pulled copy).
-#    --no-deps because v3.5.0's deps are already satisfied by the gptr-mcp install.
-"$GPTR_MCP_SRC/.venv/bin/pip" install -e . --no-deps
+# 4. Install the patched library into the companion venv (overrides the pip-pulled copy)
+"$GPTR_MCP_SRC/.venv/bin/pip" install -e .
 
 # 5. Verify the retrievers resolve (see "Verify" below)
 "$GPTR_MCP_SRC/.venv/bin/python" -I - <<'PY'
@@ -132,7 +127,8 @@ COMPANION_DIR="/absolute/path/to/gigaxity-deep-research/companions/gptr-mcp"
 GPTR_MCP_SRC="/absolute/path/to/gptr-mcp-source"
 
 # Replace the PyPI package with the pinned tag, then locate it
-"$GPTR_MCP_SRC/.venv/bin/pip" install --force-reinstall --no-deps "gpt-researcher @ git+https://github.com/assafelovic/gpt-researcher@v3.5.0"
+"$GPTR_MCP_SRC/.venv/bin/pip" install --force-reinstall --no-deps "gpt-researcher @ git+https://github.com/assafelovic/gpt-researcher@v3.9.1"
+"$GPTR_MCP_SRC/.venv/bin/pip" install langchain-mcp-adapters      # new in v3.9.1
 PKG="$("$GPTR_MCP_SRC/.venv/bin/python" -I -c 'import gpt_researcher,os;print(os.path.dirname(gpt_researcher.__file__))')"
 
 # Copy the packages in
@@ -202,10 +198,10 @@ full social-first config (Reddit + YouTube via `social_openai`, X via native
     "MONID_API_KEY": "your-monid-api-key-placeholder",
     "RETRIEVER": "social_openai,x_search,tavily",
     "SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
-    "SOCIAL_OPENAI_MODEL": "gpt-4o",
-    "FAST_LLM": "openai:gpt-4o-mini",
-    "SMART_LLM": "openai:gpt-4o",
-    "STRATEGIC_LLM": "openai:gpt-4o-mini"
+    "SOCIAL_OPENAI_MODEL": "gpt-6-luna",
+    "FAST_LLM": "openai:gpt-6-luna",
+    "SMART_LLM": "openai:gpt-6.1-terra",
+    "STRATEGIC_LLM": "openai:gpt-6-luna"
   }
 }
 ```
@@ -231,7 +227,7 @@ links with no post text, so `social_openai` drops them.
 |---|---|---|
 | `OPENAI_API_KEY` | *(required)* | OpenAI key. |
 | `SOCIAL_OPENAI_DOMAINS` | `reddit.com` | Comma-separated domains the web-search is filtered to. |
-| `SOCIAL_OPENAI_MODEL` | `gpt-4o` | Must be `gpt-4o` or higher — `gpt-4o-mini` does **not** support the `filters` parameter in `web_search`. |
+| `SOCIAL_OPENAI_MODEL` | `gpt-6-luna` | Must support the `filters` parameter of OpenAI's `web_search` tool. |
 
 **Reddit threads (used by `social_openai`)**
 
@@ -326,11 +322,35 @@ remove `twitterapi` from `RETRIEVER` if you used the old add-on.
 
 ---
 
+## Upgrading from v0.16.0
+
+OpenAI shuts down `gpt-4o` and `gpt-4o-mini` on **2027-01-14**. Up to v0.16.0 every config in this repo used them, and
+`social_openai` fell back to `gpt-4o` when no model was set. Change the models **and** move to GPT Researcher v3.9.1:
+the newer version knows which settings the newer models accept.
+
+1. **Models**, in the `env` block of your MCP config or in `.env`: `SOCIAL_OPENAI_MODEL=gpt-6-luna`,
+   `FAST_LLM=openai:gpt-6-luna`, `STRATEGIC_LLM=openai:gpt-6-luna`, `SMART_LLM=openai:gpt-6.1-terra`.
+2. **Library.**
+   - *Editable clone:* in your GPT Researcher clone, run `git checkout -- gpt_researcher` (this drops every edit you
+     made there, so save your own first), delete `gpt_researcher/retrievers/social_openai/` and
+     `gpt_researcher/retrievers/x_search/`, and run `git fetch --tags`. Set `COMPANION_DIR` and `GPTR_MCP_SRC` to
+     absolute paths and repeat [the recommended path](#enable-it--recommended-path-editable-library-clone) from
+     `git checkout v3.9.1` on.
+   - *Patched package:* repeat all of [the quick path](#enable-it--quick-path-patch-the-installed-package).
+3. **Restart the server.**
+
+GPT Researcher now picks relevant passages by keyword unless told otherwise. `CONTEXT_FILTER=embeddings` keeps the old
+way, which makes small embedding calls to OpenAI. It also refuses to open private or local addresses;
+`ALLOW_PRIVATE_URLS=true` allows them.
+
+---
+
 ## Upgrading from v0.15.0
 
 The retrievers are copied into your GPT Researcher install, so updating this repo does not update them. Copy both
-packages again and restart the server. Copy **both**: `social_openai` now uses a file in `x_search`. The registry
-patch has not changed, so do not apply it again. This works for either install path:
+packages again and restart the server. Copy **both**: `social_openai` now uses a file in `x_search`. Installing the
+new library as in [Upgrading from v0.16.0](#upgrading-from-v0160) does that too, so do that instead of the block
+below, which only updates the two packages:
 
 ```bash
 COMPANION_DIR="/absolute/path/to/gigaxity-deep-research/companions/gptr-mcp"
@@ -385,7 +405,7 @@ multi-page searches have no replacement.
 - **Editable-clone path:** to move to a newer GPT Researcher, `cd` into
   `gpt-researcher-source`, `git fetch`, check out the new tag, re-apply the
   patch if it doesn't carry forward (`git apply` will tell you), and re-run
-  `pip install -e . --no-deps`. Re-run verify check #1.
+  `pip install -e .`. Re-run verify check #1.
 - **Patched-package path:** any `pip install --upgrade gpt-researcher` removes
   the retrievers — re-run the quick-path steps after upgrading. (This is the
   reason the editable-clone path is recommended.)
@@ -400,10 +420,10 @@ multi-page searches have no replacement.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Social queries return generic web results, no Reddit/X | Retrievers didn't register → silent Tavily fallback | Run verify check #1; re-apply the patch in the **correct venv**. |
-| `social_openai` errors on `filters` | `SOCIAL_OPENAI_MODEL=gpt-4o-mini` | Use `gpt-4o` or higher — mini doesn't support `web_search` domain filters. |
+| `SocialOpenAIRetriever error` in the server log, no Reddit or YouTube results | `SOCIAL_OPENAI_MODEL` names a model that OpenAI has shut down (`gpt-4o` from 2027-01-14), or one without `web_search` domain filters | Use `gpt-6-luna`. |
 | No X results despite `x_search` in `RETRIEVER` | `MONID_API_KEY` unset or refused, no credit left, spend cap reached, or every source down | `deep_research` returns no error; the reason is in the server log (`x_search:` lines). Verify check #2 tests the key and the sources, but it runs in its own process, so it cannot see the server's spend cap. |
 | Reddit results thin, missing or marked "search snippet" | `MONID_API_KEY` unset or refused, no credit left, spend cap reached, or both sources down | The reason is in the server log (`reddit` lines). Test the key and one thread with `python -m gpt_researcher.retrievers.social_openai.reddit_resolver <thread URL>`. |
-| Patch `git apply` fails | gpt-researcher not at v3.5.0, or upstream refactored the files | Check out `v3.5.0`, or apply the change manually. |
+| Patch `git apply` fails | gpt-researcher not at v3.9.1, or upstream refactored the files | Check out `v3.9.1`, or apply the change manually. |
 
 ---
 

@@ -69,9 +69,9 @@ Add to `~/.claude.json` under `mcpServers`:
     "OPENAI_API_KEY": "your-openai-api-key-placeholder",
     "TAVILY_API_KEY": "your-tavily-api-key-placeholder",
     "RETRIEVER": "tavily",
-    "FAST_LLM": "openai:gpt-4o-mini",
-    "SMART_LLM": "openai:gpt-4o",
-    "STRATEGIC_LLM": "openai:gpt-4o-mini"
+    "FAST_LLM": "openai:gpt-6-luna",
+    "SMART_LLM": "openai:gpt-6.1-terra",
+    "STRATEGIC_LLM": "openai:gpt-6-luna"
   }
 }
 ```
@@ -88,7 +88,7 @@ After restart, five tools become callable:
 
 ## Enable social-first retrievers (opt-in)
 
-`social_openai` (Reddit + YouTube) and `x_search` (native X/Twitter) are first-party retrievers shipped in this companion under [`retrievers/`](retrievers/) — they are **not** in a vanilla GPT Researcher install. Turning them on is a one-time ~2-minute step: clone the GPT Researcher library at the pinned tag (`v3.5.0`), drop the two packages in, apply a 3-file registry patch, install it editable into the venv.
+`social_openai` (Reddit + YouTube) and `x_search` (native X/Twitter) are first-party retrievers shipped in this companion under [`retrievers/`](retrievers/) — they are **not** in a vanilla GPT Researcher install. Turning them on is a one-time ~2-minute step: clone the GPT Researcher library at the pinned tag (`v3.9.1`), drop the two packages in, apply a 3-file registry patch, install it editable into the venv.
 
 **Full procedure: [CUSTOM_RETRIEVERS.md](CUSTOM_RETRIEVERS.md).**
 
@@ -101,10 +101,10 @@ Once enabled, switch the `gptr-mcp` `env` block to the social-first config:
     "MONID_API_KEY": "your-monid-api-key-placeholder",
     "RETRIEVER": "social_openai,x_search,tavily",
     "SOCIAL_OPENAI_DOMAINS": "reddit.com,youtube.com",
-    "SOCIAL_OPENAI_MODEL": "gpt-4o",
-    "FAST_LLM": "openai:gpt-4o-mini",
-    "SMART_LLM": "openai:gpt-4o",
-    "STRATEGIC_LLM": "openai:gpt-4o-mini"
+    "SOCIAL_OPENAI_MODEL": "gpt-6-luna",
+    "FAST_LLM": "openai:gpt-6-luna",
+    "SMART_LLM": "openai:gpt-6.1-terra",
+    "STRATEGIC_LLM": "openai:gpt-6-luna"
   }
 ```
 
@@ -129,7 +129,9 @@ LinkedIn-specific queries don't route here (gptr-mcp's social retriever doesn't 
 
 ## Cost notes
 
-`SOCIAL_OPENAI_MODEL=gpt-4o` and `SMART_LLM=openai:gpt-4o` mean every `quick_search` and `deep_research` call hits OpenAI's GPT-4o. Cost varies with research depth; expect $0.05–$0.50 per `deep_research` call. For cheaper operation, set `SMART_LLM` to `openai:gpt-4o-mini`. Leave `SOCIAL_OPENAI_MODEL` on `gpt-4o` or higher: the mini model has no domain filter, and the social search fails without it.
+Every `social_openai` search is one OpenAI call with web search: about $0.02 on `gpt-6-luna` in December 2026, most of it OpenAI's fee per search. A `deep_research` run followed by `write_report` came to $0.04–$0.06 in two tests, by GPT Researcher's own count, which leaves out the `social_openai` searches. Tavily and Monid are billed separately. For cheaper reports, set `SMART_LLM` to `openai:gpt-6-luna`. Any other model for `SOCIAL_OPENAI_MODEL` has to support domain filters in OpenAI's `web_search` tool.
+
+OpenAI shuts down `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` on 2027-01-14. A config from before v0.17.0 stops working then: see [Upgrading from v0.16.0](CUSTOM_RETRIEVERS.md#upgrading-from-v0160).
 
 ## License
 

@@ -46,9 +46,8 @@ class SocialOpenAIRetriever:
     Configuration (env vars):
         OPENAI_API_KEY: Required. OpenAI API key.
         SOCIAL_OPENAI_DOMAINS: Comma-separated domains. Default: "reddit.com"
-        SOCIAL_OPENAI_MODEL: Model for search. Default: "gpt-4o"
-            NOTE: Must be gpt-4o or higher. gpt-4o-mini does NOT support
-            the filters parameter in web_search tool.
+        SOCIAL_OPENAI_MODEL: Model for search. Default: "gpt-6-luna"
+            It has to support the filters parameter of the web_search tool.
     """
 
     def __init__(self, query: str, query_domains: Optional[List[str]] = None):
@@ -67,8 +66,7 @@ class SocialOpenAIRetriever:
             domains_env = os.getenv("SOCIAL_OPENAI_DOMAINS", "reddit.com")
             self.allowed_domains = [d.strip() for d in domains_env.split(",")]
 
-        # Must be gpt-4o+; gpt-4o-mini doesn't support filters in web_search
-        self.model = os.getenv("SOCIAL_OPENAI_MODEL", "gpt-4o")
+        self.model = os.getenv("SOCIAL_OPENAI_MODEL", "gpt-6-luna")
 
     def _enrich_and_select(
         self, candidates: List[Dict[str, Any]], max_results: int
