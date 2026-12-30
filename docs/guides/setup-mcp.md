@@ -109,7 +109,7 @@ If you don't have a SearXNG instance, the simplest path is Docker:
 ```bash
 docker run -d \
   --name searxng \
-  -p 8888:8080 \
+  -p 127.0.0.1:8888:8080 \
   -v ./searxng:/etc/searxng \
   -e BASE_URL=http://localhost:8888 \
   searxng/searxng:latest
