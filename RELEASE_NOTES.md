@@ -1,5 +1,13 @@
 # Release notes
 
+## v0.17.1 (2026-12-31)
+
+**A fresh install could not call its model.** `openai` 3 moved from `httpx` to `httpx2` and refuses the `httpx.Timeout` this project passed, so every request that needs the model failed with `TypeError: Invalid timeout`. In Docker and over REST that showed as HTTP 500. Search on its own kept working.
+
+- **Fixed:** the client now uses the SDK's own `Timeout`, which works with `openai` 2 and 3.
+- **Who is affected:** anyone whose environment has `openai` 3. An environment that still has `openai` 2 works as before.
+- **To update,** pull and restart. Docker users rebuild the image.
+
 ## v0.17.0 (2026-12-31)
 
 **The `gptr-mcp` companion's configs named OpenAI models that shut down on 2027-01-14.** Every example used `gpt-4o` and `gpt-4o-mini`, and `social_openai` fell back to `gpt-4o` when no model was set. A config copied from an earlier release stops working on that day.

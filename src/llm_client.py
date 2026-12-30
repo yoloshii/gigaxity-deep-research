@@ -5,9 +5,8 @@ Simple AsyncOpenAI wrapper for OpenRouter with per-request API key support.
 
 import asyncio
 import logging
-import httpx
 from typing import Optional, List, Dict, Any
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, Timeout
 from . import progress
 from .config import settings
 
@@ -35,7 +34,8 @@ class OpenRouterClient:
         self.model = model or settings.llm_model
 
         # Configure timeout
-        timeout = httpx.Timeout(
+        # The SDK's own Timeout: openai 3 is built on httpx2 and refuses an httpx.Timeout.
+        timeout = Timeout(
             timeout=settings.llm_timeout,
             connect=10.0,
         )
